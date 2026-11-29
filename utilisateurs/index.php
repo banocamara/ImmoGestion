@@ -123,7 +123,19 @@ require_once __DIR__ . '/../includes/header.php';
     <main class="main-content">
 
         <div class="topbar">
+
+            <button
+                class="menu-toggle"
+                id="menuToggle"
+                type="button"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+            >
+                ☰
+            </button>
+
             <h1>Gestion des utilisateurs</h1>
+
         </div>
 
         <div class="page-content">

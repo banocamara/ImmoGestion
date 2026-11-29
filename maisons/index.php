@@ -4,8 +4,6 @@ require_once __DIR__ . '/../includes/auth.php';
 
 exigerSuperAdmin();
 
-// La connexion PDO est chargée par auth.php.
-// On utilise également database.php explicitement si nécessaire.
 require_once __DIR__ . '/../config/database.php';
 
 // Créer un jeton CSRF si nécessaire.
@@ -35,21 +33,11 @@ function echapper($valeur): string
     );
 }
 
+$titrePage = 'Maisons - ImmoGestion';
+
+require_once __DIR__ . '/../includes/header.php';
+
 ?>
-
-<!DOCTYPE html>
-<html lang="fr">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Maisons - ImmoGestion</title>
-
-    <link rel="stylesheet" href="../assets/css/style.css">
-</head>
-
-<body>
 
 <div class="app-layout">
 
@@ -59,20 +47,17 @@ function echapper($valeur): string
 
         <header class="topbar">
 
-            <div style="display: flex; align-items: center; gap: 12px;">
+            <button
+                class="menu-toggle"
+                id="menuToggle"
+                type="button"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+            >
+                ☰
+            </button>
 
-                <button
-                    type="button"
-                    class="menu-toggle"
-                    id="menuToggle"
-                    aria-label="Ouvrir le menu"
-                >
-                    ☰
-                </button>
-
-                <h1>Gestion des maisons</h1>
-
-            </div>
+            <h1>Gestion des maisons</h1>
 
             <div class="user-info">
                 <?= echapper($_SESSION['nom'] ?? '') ?>
@@ -103,7 +88,7 @@ function echapper($valeur): string
             <div style="margin-bottom: 20px;">
 
                 <a href="ajouter.php" class="btn btn-primary">
-                    + Ajouter une maison
+                    ➕ Ajouter une maison
                 </a>
 
             </div>
@@ -212,7 +197,7 @@ function echapper($valeur): string
                                                         type="submit"
                                                         class="btn btn-danger btn-sm"
                                                     >
-                                                        Désactiver
+                                                        🚫 Désactiver
                                                     </button>
 
                                                 </form>
@@ -254,9 +239,3 @@ function echapper($valeur): string
     </main>
 
 </div>
-
-<script src="../assets/js/script.js"></script>
-
-</body>
-
-</html>

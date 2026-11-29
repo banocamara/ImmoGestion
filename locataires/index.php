@@ -41,11 +41,19 @@ require_once __DIR__ . '/../includes/navbar.php';
 <main class="main-content">
 
     <div class="topbar">
+
+        <button
+            class="menu-toggle"
+            id="menuToggle"
+            type="button"
+            aria-label="Ouvrir le menu"
+            aria-expanded="false"
+        >
+            ☰
+        </button>
+
         <h1>Gestion des locataires</h1>
 
-        <a href="ajouter.php" class="btn btn-primary">
-            + Ajouter un locataire
-        </a>
     </div>
 
     <?php if (!empty($message)): ?>
