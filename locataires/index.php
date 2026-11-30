@@ -53,6 +53,10 @@ require_once __DIR__ . '/../includes/navbar.php';
         </button>
 
         <h1>Gestion des locataires</h1>
+        
+        <a href="ajouter.php" class="btn btn-primary">
+            + Ajouter un locataire
+        </a>
 
     </div>
 
