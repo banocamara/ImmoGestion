@@ -18,8 +18,11 @@ $estSuperAdmin = estSuperAdmin();
 $mois = $_GET['mois'] ?? date('Y-m');
 
 if (!is_string($mois) || !preg_match('/^(\d{4})-(\d{2})$/', $mois, $matches)) {
+
     $mois = date('Y-m');
+
 } else {
+
     $annee = (int) $matches[1];
     $numeroMois = (int) $matches[2];
 
@@ -29,6 +32,7 @@ if (!is_string($mois) || !preg_match('/^(\d{4})-(\d{2})$/', $mois, $matches)) {
 }
 
 $dateDebutMois = $mois . '-01';
+
 $dateFinMois = date('Y-m-t', strtotime($dateDebutMois));
 
 /*
@@ -36,15 +40,17 @@ $dateFinMois = date('Y-m-t', strtotime($dateDebutMois));
 | Récupérer les locations et leurs paiements valides
 |--------------------------------------------------------------------------
 |
-| Pour un administrateur, seules les maisons qui lui sont
-| attribuées sont visibles.
+| Les montants payés sont maintenant récupérés depuis
+| la table paiement_periodes.
 |
 | Un paiement annulé n'est jamais inclus dans le calcul.
 |
 */
 
 $sql = "
+
     SELECT
+
         l.id AS location_id,
         l.loyer_mensuel,
         l.date_debut,
@@ -58,11 +64,17 @@ $sql = "
         m.nom AS nom_maison,
 
         COALESCE((
-            SELECT SUM(p.montant)
-            FROM paiements p
+            SELECT SUM(pp.montant_affecte)
+
+            FROM paiement_periodes pp
+
+            INNER JOIN paiements p
+                ON p.id = pp.paiement_id
+
             WHERE p.location_id = l.id
-              AND p.periode_mois = :periode_mois
+              AND pp.periode_mois = :periode_mois
               AND p.statut = 'valide'
+
         ), 0) AS montant_paye
 
     FROM locations l
@@ -77,52 +89,85 @@ $sql = "
         ON m.id = a.maison_id
 
     WHERE l.date_debut <= :date_fin
+
       AND (
           l.date_fin IS NULL
           OR l.date_fin >= :date_debut
       )
+
       AND l.statut <> 'resiliee'
+
 ";
 
 /*
- * Filtrer les maisons accessibles aux administrateurs.
- */
+|--------------------------------------------------------------------------
+| Filtrer les maisons accessibles aux administrateurs
+|--------------------------------------------------------------------------
+*/
+
 $parametres = [
+
     'periode_mois' => $dateDebutMois,
+
     'date_fin' => $dateFinMois,
+
     'date_debut' => $dateDebutMois
+
 ];
 
 if (!$estSuperAdmin) {
+
     $sql .= "
+
         AND EXISTS (
+
             SELECT 1
+
             FROM affectations_admins aa
+
             WHERE aa.maison_id = m.id
+
               AND aa.utilisateur_id = :utilisateur_id
+
         )
+
     ";
 
     $parametres['utilisateur_id'] = $utilisateurId;
 }
 
 $sql .= "
-    ORDER BY m.nom ASC, a.numero ASC, loc.nom ASC
+
+    ORDER BY
+        m.nom ASC,
+        a.numero ASC,
+        loc.nom ASC
+
 ";
 
+/*
+|--------------------------------------------------------------------------
+| Exécuter la requête
+|--------------------------------------------------------------------------
+*/
+
 try {
+
     $stmt = $pdo->prepare($sql);
+
     $stmt->execute($parametres);
 
     $locations = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 } catch (PDOException $e) {
+
     error_log(
         'Erreur lors du calcul des soldes de loyers : '
         . $e->getMessage()
     );
 
     http_response_code(500);
+
     exit('Impossible de charger le suivi des loyers pour le moment.');
 }
 
@@ -132,35 +177,48 @@ try {
 |--------------------------------------------------------------------------
 |
 | Le montant restant ne peut pas être négatif.
-| Si le locataire a payé plus que son loyer, le surplus reste
-| visible dans le montant payé, mais le reste dû est de zéro.
+|
+| Si le locataire a payé plus que son loyer,
+| le surplus reste visible dans le montant payé,
+| mais le reste dû est de zéro.
 |
 */
 
 $totalLoyers = 0;
+
 $totalPaye = 0;
+
 $totalRestant = 0;
 
 foreach ($locations as &$location) {
 
     $loyer = max(0, (float) $location['loyer_mensuel']);
+
     $paye = max(0, (float) $location['montant_paye']);
 
     $restant = max(0, $loyer - $paye);
 
     if ($paye >= $loyer && $loyer > 0) {
+
         $statutPaiement = 'Payé';
+
     } elseif ($paye > 0) {
+
         $statutPaiement = 'Partiellement payé';
+
     } else {
+
         $statutPaiement = 'Impayé';
     }
 
     $location['montant_restant'] = $restant;
+
     $location['statut_paiement'] = $statutPaiement;
 
     $totalLoyers += $loyer;
+
     $totalPaye += $paye;
+
     $totalRestant += $restant;
 }
 
@@ -210,10 +268,13 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="page-content">
 
             <!-- Sélection du mois -->
+
             <div class="panel">
 
                 <div class="panel-header">
+
                     <h3>Choisir une période</h3>
+
                 </div>
 
                 <div class="panel-body">
@@ -221,7 +282,10 @@ require_once __DIR__ . '/../includes/header.php';
                     <form method="GET" action="">
 
                         <div class="form-group">
-                            <label for="mois">Mois à consulter</label>
+
+                            <label for="mois">
+                                Mois à consulter
+                            </label>
 
                             <input
                                 type="month"
@@ -231,6 +295,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 value="<?= echapperSolde($mois) ?>"
                                 required
                             >
+
                         </div>
 
                         <button type="submit" class="btn btn-primary">
@@ -243,50 +308,79 @@ require_once __DIR__ . '/../includes/header.php';
 
             </div>
 
+
             <!-- Statistiques -->
+
             <div class="stats-grid">
 
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Total des loyers</h3>
+
                         <p>
                             <?= number_format($totalLoyers, 2, ',', ' ') ?>
                             MRU
                         </p>
+
                     </div>
+
                 </div>
 
+
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Total payé</h3>
+
                         <p>
                             <?= number_format($totalPaye, 2, ',', ' ') ?>
                             MRU
                         </p>
+
                     </div>
+
                 </div>
 
+
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Reste à payer</h3>
+
                         <p>
                             <?= number_format($totalRestant, 2, ',', ' ') ?>
                             MRU
                         </p>
+
                     </div>
+
                 </div>
 
             </div>
 
+
             <!-- Tableau des loyers -->
+
             <div class="panel">
 
                 <div class="panel-header">
+
                     <h3>
+
                         Situation des loyers —
-                        <?= echapperSolde(date('m/Y', strtotime($dateDebutMois))) ?>
+
+                        <?= echapperSolde(
+                            date('m/Y', strtotime($dateDebutMois))
+                        ) ?>
+
                     </h3>
+
                 </div>
+
 
                 <div class="panel-body">
 
@@ -295,25 +389,40 @@ require_once __DIR__ . '/../includes/header.php';
                         <table class="table">
 
                             <thead>
+
                                 <tr>
+
                                     <th>Locataire</th>
+
                                     <th>Maison</th>
+
                                     <th>Appartement</th>
+
                                     <th>Loyer mensuel</th>
+
                                     <th>Montant payé</th>
+
                                     <th>Reste à payer</th>
+
                                     <th>Statut</th>
+
                                 </tr>
+
                             </thead>
+
 
                             <tbody>
 
                                 <?php if (empty($locations)): ?>
 
                                     <tr>
+
                                         <td colspan="7" class="text-center">
+
                                             Aucune location pour ce mois.
+
                                         </td>
+
                                     </tr>
 
                                 <?php else: ?>
@@ -323,51 +432,79 @@ require_once __DIR__ . '/../includes/header.php';
                                         <tr>
 
                                             <td>
+
                                                 <?= echapperSolde(
-                                                    $location['nom_locataire'] . ' '
+                                                    $location['nom_locataire']
+                                                    . ' '
                                                     . $location['prenom_locataire']
                                                 ) ?>
+
                                             </td>
 
-                                            <td>
-                                                <?= echapperSolde($location['nom_maison']) ?>
-                                            </td>
 
                                             <td>
-                                                <?= echapperSolde($location['numero_appartement']) ?>
+
+                                                <?= echapperSolde(
+                                                    $location['nom_maison']
+                                                ) ?>
+
                                             </td>
 
+
                                             <td>
+
+                                                <?= echapperSolde(
+                                                    $location['numero_appartement']
+                                                ) ?>
+
+                                            </td>
+
+
+                                            <td>
+
                                                 <?= number_format(
                                                     (float) $location['loyer_mensuel'],
                                                     2,
                                                     ',',
                                                     ' '
                                                 ) ?>
+
                                                 MRU
+
                                             </td>
 
+
                                             <td>
+
                                                 <?= number_format(
                                                     (float) $location['montant_paye'],
                                                     2,
                                                     ',',
                                                     ' '
                                                 ) ?>
+
                                                 MRU
+
                                             </td>
 
+
                                             <td>
+
                                                 <strong>
+
                                                     <?= number_format(
                                                         (float) $location['montant_restant'],
                                                         2,
                                                         ',',
                                                         ' '
                                                     ) ?>
+
                                                     MRU
+
                                                 </strong>
+
                                             </td>
+
 
                                             <td>
 
@@ -401,29 +538,66 @@ require_once __DIR__ . '/../includes/header.php';
 
                             </tbody>
 
+
                             <?php if (!empty($locations)): ?>
+
                                 <tfoot>
+
                                     <tr>
-                                        <th colspan="3">Totaux</th>
 
-                                        <th>
-                                            <?= number_format($totalLoyers, 2, ',', ' ') ?>
-                                            MRU
+                                        <th colspan="3">
+                                            Totaux
                                         </th>
 
-                                        <th>
-                                            <?= number_format($totalPaye, 2, ',', ' ') ?>
-                                            MRU
-                                        </th>
 
                                         <th>
-                                            <?= number_format($totalRestant, 2, ',', ' ') ?>
+
+                                            <?= number_format(
+                                                $totalLoyers,
+                                                2,
+                                                ',',
+                                                ' '
+                                            ) ?>
+
                                             MRU
+
                                         </th>
+
+
+                                        <th>
+
+                                            <?= number_format(
+                                                $totalPaye,
+                                                2,
+                                                ',',
+                                                ' '
+                                            ) ?>
+
+                                            MRU
+
+                                        </th>
+
+
+                                        <th>
+
+                                            <?= number_format(
+                                                $totalRestant,
+                                                2,
+                                                ',',
+                                                ' '
+                                            ) ?>
+
+                                            MRU
+
+                                        </th>
+
 
                                         <th></th>
+
                                     </tr>
+
                                 </tfoot>
+
                             <?php endif; ?>
 
                         </table>

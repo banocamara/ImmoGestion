@@ -165,7 +165,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <a
                     href="/ImmoGestion/travaux/ajouter.php"
-                    class="btn btn-primary"
+                    class="btn btn-success"
                 >
                     + Ajouter un travail
                 </a>
@@ -188,12 +188,13 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <div class="alert alert-danger">
 
-                    <?php
+                <?php
                     $erreurs = [
-                        'id' => 'Identifiant de travail invalide.',
-                        'introuvable' => 'Le travail demandé est introuvable.',
-                        'acces' => 'Vous n’êtes pas autorisé à accéder à ce travail.'
-                    ];
+                'id' => 'Identifiant de travail invalide.',
+                'introuvable' => 'Le travail demandé est introuvable.',
+                'acces' => 'Vous n’êtes pas autorisé à accéder à ce travail.',
+                'suppression' => 'Impossible de supprimer ce travail. Vérifiez qu’il n’est pas utilisé ailleurs.'
+                ];
 
                     $codeErreur = $_GET['erreur'];
 

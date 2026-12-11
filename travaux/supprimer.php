@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/database.php';
 
@@ -27,7 +28,7 @@ if (
     exit('Requête refusée : jeton de sécurité invalide.');
 }
 
-// Vérifier l'identifiant
+// Récupérer et vérifier l'identifiant du travail
 $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
 
 if (!$id || $id < 1) {
@@ -35,19 +36,48 @@ if (!$id || $id < 1) {
     exit;
 }
 
-// Vérifier que le travail existe
-$stmt = $pdo->prepare('SELECT id FROM travaux WHERE id = ?');
-$stmt->execute([$id]);
+try {
 
-if (!$stmt->fetch(PDO::FETCH_ASSOC)) {
-    header('Location: /ImmoGestion/travaux/index.php?erreur=introuvable');
+    // Démarrer une transaction
+    $pdo->beginTransaction();
+
+    // Vérifier que le travail existe et verrouiller sa ligne
+    $stmt = $pdo->prepare('
+        SELECT id
+        FROM travaux
+        WHERE id = ?
+        FOR UPDATE
+    ');
+
+    $stmt->execute([$id]);
+
+    if (!$stmt->fetch(PDO::FETCH_ASSOC)) {
+        $pdo->rollBack();
+
+        header('Location: /ImmoGestion/travaux/index.php?erreur=introuvable');
+        exit;
+    }
+
+    // Supprimer le travail
+    $stmt = $pdo->prepare('DELETE FROM travaux WHERE id = ?');
+    $stmt->execute([$id]);
+
+    // Confirmer la suppression
+    $pdo->commit();
+
+    header('Location: /ImmoGestion/travaux/index.php?succes=suppression');
+    exit;
+
+} catch (PDOException $e) {
+
+    // Annuler la transaction en cas d'erreur
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    // Enregistrer l'erreur dans les journaux PHP
+    error_log('Erreur suppression travail : ' . $e->getMessage());
+
+    header('Location: /ImmoGestion/travaux/index.php?erreur=suppression');
     exit;
 }
-
-// Supprimer le travail
-$stmt = $pdo->prepare('DELETE FROM travaux WHERE id = ?');
-$stmt->execute([$id]);
-
-header('Location: /ImmoGestion/travaux/index.php?succes=suppression');
-exit;
-

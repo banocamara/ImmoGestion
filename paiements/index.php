@@ -44,6 +44,7 @@ $filtreMaison = '';
 $parametres = [];
 
 if (!$superAdmin) {
+
     $filtreMaison = "
         AND EXISTS (
             SELECT 1
@@ -72,6 +73,16 @@ $sql = "
         p.reference,
         p.statut,
         p.commentaire,
+
+        (
+            SELECT GROUP_CONCAT(
+                DATE_FORMAT(pp.periode_mois, '%m/%Y')
+                ORDER BY pp.periode_mois ASC
+                SEPARATOR ', '
+            )
+            FROM paiement_periodes pp
+            WHERE pp.paiement_id = p.id
+        ) AS periodes_payees,
 
         l.id AS location_id,
         l.loyer_mensuel,
@@ -108,6 +119,7 @@ $sql = "
 ";
 
 try {
+
     $stmt = $pdo->prepare($sql);
     $stmt->execute($parametres);
 
@@ -121,6 +133,7 @@ try {
 
     $sqlStats = "
         SELECT
+
             COALESCE(
                 SUM(
                     CASE
@@ -169,16 +182,20 @@ try {
     $statistiques = $stmtStats->fetch(PDO::FETCH_ASSOC);
 
     $totalPaiements = (float) ($statistiques['total_paiements'] ?? 0);
+
     $nombrePaiements = (int) ($statistiques['nombre_valides'] ?? 0);
+
     $nombrePaiementsAnnules = (int) ($statistiques['nombre_annules'] ?? 0);
 
 } catch (PDOException $e) {
+
     error_log(
         'Erreur lors du chargement des paiements : '
         . $e->getMessage()
     );
 
     http_response_code(500);
+
     exit('Impossible de charger les paiements pour le moment.');
 }
 
@@ -217,70 +234,93 @@ require_once __DIR__ . '/../includes/header.php';
 
     <main class="main-content">
 
-    <div class="topbar">
+        <div class="topbar">
 
-        <button
-            class="menu-toggle"
-            id="menuToggle"
-            type="button"
-            aria-label="Ouvrir le menu"
-            aria-expanded="false"
-        >
-            ☰
-        </button>
+            <button
+                class="menu-toggle"
+                id="menuToggle"
+                type="button"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+            >
+                ☰
+            </button>
 
-        <h1>Gestion des paiements</h1>
+            <h1>Gestion des paiements</h1>
 
-     </div>
+        </div>
 
         <div class="page-content">
 
             <!-- Messages -->
+
             <?php if ($messageSucces !== ''): ?>
+
                 <div class="alert alert-success">
                     <?= echapperPaiementIndex($messageSucces) ?>
                 </div>
+
             <?php endif; ?>
 
             <?php if ($messageErreur !== ''): ?>
+
                 <div class="alert alert-danger">
                     <?= echapperPaiementIndex($messageErreur) ?>
                 </div>
+
             <?php endif; ?>
 
+
             <!-- Statistiques -->
+
             <div class="stats-grid">
 
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Total des paiements validés</h3>
 
                         <p>
                             <?= formaterMontantPaiement($totalPaiements) ?>
                             MRU
                         </p>
+
                     </div>
+
                 </div>
 
+
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Paiements validés</h3>
 
                         <p><?= $nombrePaiements ?></p>
+
                     </div>
+
                 </div>
 
+
                 <div class="stat-card">
+
                     <div class="stat-info">
+
                         <h3>Paiements annulés</h3>
 
                         <p><?= $nombrePaiementsAnnules ?></p>
+
                     </div>
+
                 </div>
 
             </div>
 
+
             <!-- Historique -->
+
             <div class="panel">
 
                 <div class="panel-header">
@@ -296,6 +336,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                 </div>
 
+
                 <div class="panel-body">
 
                     <div class="table-responsive">
@@ -303,28 +344,33 @@ require_once __DIR__ . '/../includes/header.php';
                         <table class="table">
 
                             <thead>
+
                                 <tr>
                                     <th>ID</th>
                                     <th>Locataire</th>
                                     <th>Maison / Appartement</th>
                                     <th>Montant</th>
-                                    <th>Période payée</th>
+                                    <th>Périodes payées</th>
                                     <th>Date du paiement</th>
                                     <th>Mode de paiement</th>
                                     <th>Enregistré par</th>
                                     <th>Statut</th>
                                     <th>Actions</th>
                                 </tr>
+
                             </thead>
+
 
                             <tbody>
 
                                 <?php if (empty($paiements)): ?>
 
                                     <tr>
+
                                         <td colspan="10" class="text-center">
                                             Aucun paiement accessible pour le moment.
                                         </td>
+
                                     </tr>
 
                                 <?php else: ?>
@@ -332,13 +378,37 @@ require_once __DIR__ . '/../includes/header.php';
                                     <?php foreach ($paiements as $paiement): ?>
 
                                         <?php
-                                        $datePeriode = strtotime(
-                                            $paiement['periode_mois']
-                                        );
 
                                         $dateReglement = strtotime(
                                             $paiement['date_paiement']
                                         );
+
+                                        /*
+                                        |----------------------------------------------------------------------
+                                        | Récupération des périodes
+                                        |----------------------------------------------------------------------
+                                        |
+                                        | Si le paiement possède des périodes
+                                        | dans paiement_periodes, on les affiche.
+                                        |
+                                        | Sinon, on utilise periode_mois pour
+                                        | conserver la compatibilité avec les
+                                        | anciens paiements.
+                                        |
+                                        */
+
+                                        $periodesPayees = $paiement['periodes_payees'];
+
+                                        if (empty($periodesPayees)) {
+
+                                            $datePeriode = strtotime(
+                                                $paiement['periode_mois']
+                                            );
+
+                                            $periodesPayees = $datePeriode !== false
+                                                ? date('m/Y', $datePeriode)
+                                                : '—';
+                                        }
 
                                         $modes = [
                                             'especes' => 'Espèces',
@@ -348,6 +418,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         ];
 
                                         $statut = $paiement['statut'];
+
                                         ?>
 
                                         <tr>
@@ -355,6 +426,7 @@ require_once __DIR__ . '/../includes/header.php';
                                             <td>
                                                 <?= (int) $paiement['id'] ?>
                                             </td>
+
 
                                             <td>
                                                 <?= echapperPaiementIndex(
@@ -364,50 +436,70 @@ require_once __DIR__ . '/../includes/header.php';
                                                 ) ?>
                                             </td>
 
+
                                             <td>
+
                                                 <?= echapperPaiementIndex(
                                                     $paiement['nom_maison']
                                                 ) ?>
+
                                                 /
+
                                                 <?= echapperPaiementIndex(
                                                     $paiement['numero_appartement']
                                                 ) ?>
+
                                             </td>
 
+
                                             <td>
+
                                                 <strong>
+
                                                     <?= formaterMontantPaiement(
                                                         $paiement['montant']
                                                     ) ?>
+
                                                     MRU
+
                                                 </strong>
+
                                             </td>
 
-                                            <td>
-                                                <?= $datePeriode !== false
-                                                    ? date('m/Y', $datePeriode)
-                                                    : '—' ?>
-                                            </td>
 
                                             <td>
+                                                <?= echapperPaiementIndex($periodesPayees) ?>
+                                            </td>
+
+
+                                            <td>
+
                                                 <?= $dateReglement !== false
                                                     ? date('d/m/Y H:i', $dateReglement)
                                                     : '—' ?>
+
                                             </td>
 
+
                                             <td>
+
                                                 <?= echapperPaiementIndex(
                                                     $modes[$paiement['mode_paiement']]
                                                     ?? $paiement['mode_paiement']
                                                 ) ?>
+
                                             </td>
 
+
                                             <td>
+
                                                 <?= echapperPaiementIndex(
                                                     $paiement['nom_utilisateur']
                                                     ?? 'Utilisateur inconnu'
                                                 ) ?>
+
                                             </td>
+
 
                                             <td>
 
@@ -433,41 +525,51 @@ require_once __DIR__ . '/../includes/header.php';
 
                                             </td>
 
+
                                             <td>
+                                                <?php if ($statut === 'valide'): ?>
 
-                                                <?php if (
-                                                    $superAdmin
-                                                    && $statut === 'valide'
-                                                ): ?>
+                                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
 
-                                                    <form
-                                                        method="POST"
-                                                        action="/ImmoGestion/paiements/annuler.php"
-                                                        onsubmit="return confirm('Voulez-vous vraiment annuler ce paiement ? Il sera conservé dans l’historique.');"
-                                                    >
-
-                                                        <input
-                                                            type="hidden"
-                                                            name="csrf_token"
-                                                            value="<?= echapperPaiementIndex(
-                                                                $_SESSION['csrf_token']
-                                                            ) ?>"
+                                                        <a
+                                                            href="/ImmoGestion/paiements/modifier.php?id=<?= (int) $paiement['id'] ?>"
+                                                            class="btn btn-primary"
                                                         >
+                                                            ✏️ Modifier
+                                                        </a>
 
-                                                        <input
-                                                            type="hidden"
-                                                            name="id"
-                                                            value="<?= (int) $paiement['id'] ?>"
-                                                        >
+                                                        <?php if ($superAdmin): ?>
 
-                                                        <button
-                                                            type="submit"
-                                                            class="btn btn-danger"
-                                                        >
-                                                            Annuler
-                                                        </button>
+                                                            <form
+                                                                method="POST"
+                                                                action="/ImmoGestion/paiements/annuler.php"
+                                                                onsubmit="return confirm('Voulez-vous vraiment annuler ce paiement ? Il sera conservé dans l’historique.');"
+                                                            >
 
-                                                    </form>
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="csrf_token"
+                                                                    value="<?= echapperPaiementIndex($_SESSION['csrf_token']) ?>"
+                                                                >
+
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="id"
+                                                                    value="<?= (int) $paiement['id'] ?>"
+                                                                >
+
+                                                                <button
+                                                                    type="submit"
+                                                                    class="btn btn-danger"
+                                                                >
+                                                                    Annuler
+                                                                </button>
+
+                                                            </form>
+
+                                                        <?php endif; ?>
+
+                                                    </div>
 
                                                 <?php elseif ($statut === 'annule'): ?>
 
@@ -478,7 +580,6 @@ require_once __DIR__ . '/../includes/header.php';
                                                     <span>—</span>
 
                                                 <?php endif; ?>
-
                                             </td>
 
                                         </tr>

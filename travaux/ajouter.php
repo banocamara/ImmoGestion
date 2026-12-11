@@ -179,7 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erreurs[] =
                 'Veuillez saisir un montant valide, positif ou nul.';
 
-        } elseif ((float) $montant > 999999999999.99) {
+        } elseif ((float) $montant > 9999999999.99) {
             $erreurs[] = 'Le montant saisi est trop élevé.';
         }
 
@@ -461,7 +461,7 @@ require_once __DIR__ . '/../includes/header.php';
 
             <?php if (empty($maisons)): ?>
 
-                <div class="alert alert-danger">
+                <div class="alert alert-warning">
                     Aucune maison active ne vous est attribuée.
                     Vous ne pouvez donc pas enregistrer de travaux.
                     Contactez le super-administrateur si nécessaire.
@@ -670,9 +670,9 @@ require_once __DIR__ . '/../includes/header.php';
 
                         <button
                             type="submit"
-                            class="btn btn-primary"
+                            class="btn btn-success"
                         >
-                            Enregistrer les travaux
+                            ✅ Enregistrer les travaux
                         </button>
 
                         <a

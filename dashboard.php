@@ -7,9 +7,13 @@ exigerConnexion();
 
 $nom = $_SESSION['nom'] ?? 'Utilisateur';
 
+$utilisateurId = (int) $_SESSION['utilisateur_id'];
+$estSuperAdmin = estSuperAdmin();
+
 // Mois en cours
 $debutMois = date('Y-m-01');
-$finMois = date('Y-m-t');
+$debutMoisSuivant = date('Y-m-01', strtotime('first day of next month'));
+$periodeMois = date('Y-m-01');
 
 // Initialiser les statistiques
 $nombreMaisons = 0;
@@ -25,162 +29,480 @@ $totalLoyersRestants = 0;
 $derniersPaiements = [];
 
 try {
-    // Nombre de maisons actives
-    $stmt = $pdo->query(
-        "SELECT COUNT(*) FROM maisons WHERE actif = 1"
-    );
-    $nombreMaisons = (int) $stmt->fetchColumn();
-
-    // Nombre d'appartements actifs
-    $stmt = $pdo->query(
-        "SELECT COUNT(*) FROM appartements WHERE actif = 1"
-    );
-    $nombreAppartements = (int) $stmt->fetchColumn();
-
-    // Appartements libres
-    $stmt = $pdo->query(
-        "SELECT COUNT(*)
-         FROM appartements
-         WHERE actif = 1 AND statut = 'libre'"
-    );
-    $nombreAppartementsLibres = (int) $stmt->fetchColumn();
-
-    // Appartements occupés
-    $stmt = $pdo->query(
-        "SELECT COUNT(*)
-         FROM appartements
-         WHERE actif = 1 AND statut = 'occupe'"
-    );
-    $nombreAppartementsOccupes = (int) $stmt->fetchColumn();
-
-    // Nombre de locataires actifs
-    $stmt = $pdo->query(
-        "SELECT COUNT(*)
-         FROM locataires
-         WHERE actif = 1"
-    );
-    $nombreLocataires = (int) $stmt->fetchColumn();
-
-    // Nombre d'utilisateurs : super-administrateur uniquement
-    if (estSuperAdmin()) {
-        $stmt = $pdo->query(
-            "SELECT COUNT(*) FROM utilisateurs WHERE actif = 1"
-        );
-        $nombreUtilisateurs = (int) $stmt->fetchColumn();
-    }
 
     /*
-     * Paiements valides du mois en cours.
-     * On utilise la date de paiement pour déterminer le mois d'encaissement.
+     * 1. Nombre de maisons actives.
      */
-    $stmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(montant), 0)
-         FROM paiements
-         WHERE statut = 'valide'
-           AND date_paiement >= :debut
-           AND date_paiement <= :fin"
-    );
 
-    $stmt->execute([
-        ':debut' => $debutMois,
-        ':fin' => $finMois
-    ]);
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM maisons
+             WHERE actif = 1"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM maisons m
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE m.actif = 1
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $nombreMaisons = (int) $stmt->fetchColumn();
+
+
+    /*
+     * 2. Nombre d'appartements actifs.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM appartements
+             WHERE actif = 1"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM appartements a
+             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE a.actif = 1
+               AND m.actif = 1
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $nombreAppartements = (int) $stmt->fetchColumn();
+
+
+    /*
+     * 3. Appartements libres.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM appartements
+             WHERE actif = 1
+               AND statut = 'libre'"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM appartements a
+             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE a.actif = 1
+               AND a.statut = 'libre'
+               AND m.actif = 1
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $nombreAppartementsLibres = (int) $stmt->fetchColumn();
+
+
+    /*
+     * 4. Appartements occupés.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM appartements
+             WHERE actif = 1
+               AND statut = 'occupe'"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM appartements a
+             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE a.actif = 1
+               AND a.statut = 'occupe'
+               AND m.actif = 1
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $nombreAppartementsOccupes = (int) $stmt->fetchColumn();
+
+
+    /*
+     * 5. Nombre de locataires actifs.
+     * On compte les locataires liés aux maisons accessibles.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM locataires
+             WHERE actif = 1"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(DISTINCT loc.id)
+             FROM locataires loc
+             INNER JOIN locations l ON l.locataire_id = loc.id
+             INNER JOIN appartements a ON l.appartement_id = a.id
+             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE loc.actif = 1
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $nombreLocataires = (int) $stmt->fetchColumn();
+
+
+    /*
+     * 6. Nombre d'utilisateurs actifs.
+     * Réservé au super-administrateur.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COUNT(*)
+             FROM utilisateurs
+             WHERE actif = 1"
+        );
+
+        $nombreUtilisateurs = (int) $stmt->fetchColumn();
+
+    }
+
+
+    /*
+     * 7. Paiements encaissés pendant le mois en cours.
+     * On utilise date_paiement et non periode_mois.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(p.montant), 0)
+             FROM paiements p
+             WHERE p.statut = 'valide'
+               AND p.date_paiement >= :debut
+               AND p.date_paiement < :fin"
+        );
+
+        $stmt->execute([
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant
+        ]);
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(p.montant), 0)
+             FROM paiements p
+             INNER JOIN locations l ON p.location_id = l.id
+             INNER JOIN appartements a ON l.appartement_id = a.id
+             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE p.statut = 'valide'
+               AND p.date_paiement >= :debut
+               AND p.date_paiement < :fin
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant,
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
 
     $totalPaiements = (float) $stmt->fetchColumn();
 
+
     /*
-     * Dépenses de travaux du mois en cours.
+     * 8. Dépenses de travaux du mois en cours.
      * Les montants incluent tous les statuts de travaux.
      */
-    $stmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(montant), 0)
-         FROM travaux
-         WHERE date_travail >= :debut
-           AND date_travail <= :fin"
-    );
 
-    $stmt->execute([
-        ':debut' => $debutMois,
-        ':fin' => $finMois
-    ]);
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(montant), 0)
+             FROM travaux
+             WHERE date_travail >= :debut
+               AND date_travail < :fin"
+        );
+
+        $stmt->execute([
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant
+        ]);
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(t.montant), 0)
+             FROM travaux t
+             INNER JOIN maisons m ON t.maison_id = m.id
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+             WHERE t.date_travail >= :debut
+               AND t.date_travail < :fin
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant,
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
 
     $totalDepenses = (float) $stmt->fetchColumn();
 
-    /*
-     * Loyers attendus et restants.
-     * Une location active est comptée si elle couvre au moins un jour
-     * du mois en cours.
-     */
-    $stmt = $pdo->prepare(
-        "SELECT
-            l.id,
-            l.loyer_mensuel,
-            COALESCE(
-                (
-                    SELECT SUM(p.montant)
-                    FROM paiements p
-                    WHERE p.location_id = l.id
-                      AND p.statut = 'valide'
-                      AND p.periode_mois = :periode
-                ),
-                0
-            ) AS montant_paye
-         FROM locations l
-         WHERE l.statut = 'active'
-           AND l.date_debut <= :fin
-           AND (l.date_fin IS NULL OR l.date_fin >= :debut)"
-    );
 
-    $stmt->execute([
-        ':periode' => date('Y-m'),
-        ':debut' => $debutMois,
-        ':fin' => $finMois
-    ]);
+    /*
+     * 9. Loyers attendus et loyers restants.
+     *
+     * On utilise paiement_periodes pour tenir compte
+     * des paiements anticipés et des paiements multiples.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->prepare(
+            "SELECT
+                l.id,
+                l.loyer_mensuel,
+
+                COALESCE(
+                    (
+                        SELECT SUM(pp.montant_affecte)
+                        FROM paiement_periodes pp
+                        INNER JOIN paiements p
+                            ON pp.paiement_id = p.id
+                        WHERE p.location_id = l.id
+                          AND p.statut = 'valide'
+                          AND pp.periode_mois = :periode
+                    ),
+                    0
+                ) AS montant_paye
+
+             FROM locations l
+
+             WHERE l.statut = 'active'
+               AND l.date_debut < :fin
+               AND (
+                    l.date_fin IS NULL
+                    OR l.date_fin >= :debut
+               )"
+        );
+
+        $stmt->execute([
+            ':periode' => $periodeMois,
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant
+        ]);
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT
+                l.id,
+                l.loyer_mensuel,
+
+                COALESCE(
+                    (
+                        SELECT SUM(pp.montant_affecte)
+                        FROM paiement_periodes pp
+                        INNER JOIN paiements p
+                            ON pp.paiement_id = p.id
+                        WHERE p.location_id = l.id
+                          AND p.statut = 'valide'
+                          AND pp.periode_mois = :periode
+                    ),
+                    0
+                ) AS montant_paye
+
+             FROM locations l
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+
+             WHERE l.statut = 'active'
+               AND l.date_debut < :fin
+               AND (
+                    l.date_fin IS NULL
+                    OR l.date_fin >= :debut
+               )
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':periode' => $periodeMois,
+            ':debut' => $debutMois,
+            ':fin' => $debutMoisSuivant,
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
 
     $locationsActives = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($locationsActives as $location) {
+
         $loyer = (float) $location['loyer_mensuel'];
         $paye = (float) $location['montant_paye'];
 
         $totalLoyersAttendus += $loyer;
+
         $totalLoyersRestants += max(0, $loyer - $paye);
+
     }
 
+
     /*
-     * Derniers paiements enregistrés.
+     * 10. Derniers paiements enregistrés.
+     * Les administrateurs ne voient que les paiements
+     * des maisons qui leur sont affectées.
      */
-    $stmt = $pdo->query(
-        "SELECT
-            p.montant,
-            p.periode_mois,
-            p.date_paiement,
-            p.mode_paiement,
-            p.statut,
-            loc.nom AS locataire_nom,
-            loc.prenom AS locataire_prenom,
-            a.numero AS appartement_numero,
-            m.nom AS maison_nom
-         FROM paiements p
-         INNER JOIN locations l ON p.location_id = l.id
-         INNER JOIN locataires loc ON l.locataire_id = loc.id
-         INNER JOIN appartements a ON l.appartement_id = a.id
-         INNER JOIN maisons m ON a.maison_id = m.id
-         ORDER BY p.date_paiement DESC, p.id DESC
-         LIMIT 5"
-    );
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT
+                p.montant,
+                p.periode_mois,
+                p.date_paiement,
+                p.mode_paiement,
+                p.statut,
+                loc.nom AS locataire_nom,
+                loc.prenom AS locataire_prenom,
+                a.numero AS appartement_numero,
+                m.nom AS maison_nom
+
+             FROM paiements p
+
+             INNER JOIN locations l ON p.location_id = l.id
+             INNER JOIN locataires loc ON l.locataire_id = loc.id
+             INNER JOIN appartements a ON l.appartement_id = a.id
+             INNER JOIN maisons m ON a.maison_id = m.id
+
+             ORDER BY p.date_paiement DESC, p.id DESC
+
+             LIMIT 5"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT
+                p.montant,
+                p.periode_mois,
+                p.date_paiement,
+                p.mode_paiement,
+                p.statut,
+                loc.nom AS locataire_nom,
+                loc.prenom AS locataire_prenom,
+                a.numero AS appartement_numero,
+                m.nom AS maison_nom
+
+             FROM paiements p
+
+             INNER JOIN locations l ON p.location_id = l.id
+             INNER JOIN locataires loc ON l.locataire_id = loc.id
+             INNER JOIN appartements a ON l.appartement_id = a.id
+             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+
+             WHERE aa.utilisateur_id = :utilisateur_id
+
+             ORDER BY p.date_paiement DESC, p.id DESC
+
+             LIMIT 5"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
 
     $derniersPaiements = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+
 } catch (PDOException $e) {
+
     error_log('Erreur tableau de bord ImmoGestion : ' . $e->getMessage());
 
     http_response_code(500);
+
     exit(
         'Une erreur est survenue lors du chargement du tableau de bord. '
         . 'Consultez les journaux PHP pour plus de détails.'
     );
+
 }
+
 
 // Formater les montants en MRU
 function formaterMontantDashboard($montant)
@@ -189,16 +511,19 @@ function formaterMontantDashboard($montant)
 }
 
 ?>
+
 <!DOCTYPE html>
 <html lang="fr">
 
 <head>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Tableau de bord - ImmoGestion</title>
 
     <link rel="stylesheet" href="assets/css/style.css">
+
 </head>
 
 <body>
@@ -226,14 +551,46 @@ function formaterMontantDashboard($montant)
 
             </div>
 
-            <div class="user-info">
-                Bonjour,
-                <strong>
-                    <?= htmlspecialchars($nom, ENT_QUOTES, 'UTF-8') ?>
-                </strong>
+            <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+
+                <div class="user-info">
+
+                    Bonjour,
+
+                    <strong>
+                        <?= htmlspecialchars($nom, ENT_QUOTES, 'UTF-8') ?>
+                    </strong>
+
+                </div>
+
+                <!-- Déconnexion -->
+
+                <form
+                    action="logout.php"
+                    method="POST"
+                    style="margin: 0;"
+                >
+
+                    <input
+                        type="hidden"
+                        name="csrf_token"
+                        value="<?= htmlspecialchars(
+                            $_SESSION['csrf_token'] ?? '',
+                            ENT_QUOTES,
+                            'UTF-8'
+                        ) ?>"
+                    >
+
+                    <button type="submit" class="btn">
+                        🚪 Se déconnecter
+                    </button>
+
+                </form>
+
             </div>
 
         </header>
+
 
         <section class="page-content">
 
@@ -246,8 +603,11 @@ function formaterMontantDashboard($montant)
                 </p>
 
                 <p>
+
                     <strong>Mois :</strong>
+
                     <?= htmlspecialchars(date('m/Y'), ENT_QUOTES, 'UTF-8') ?>
+
                 </p>
 
             </div>
@@ -258,41 +618,70 @@ function formaterMontantDashboard($montant)
             <div class="stats-grid">
 
                 <article class="stat-card">
+
                     <div class="stat-icon">🏠</div>
+
                     <p>Maisons actives</p>
+
                     <h3><?= $nombreMaisons ?></h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">🏢</div>
+
                     <p>Appartements actifs</p>
+
                     <h3><?= $nombreAppartements ?></h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">🟢</div>
+
                     <p>Appartements libres</p>
+
                     <h3><?= $nombreAppartementsLibres ?></h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">🔑</div>
+
                     <p>Appartements occupés</p>
+
                     <h3><?= $nombreAppartementsOccupes ?></h3>
+
                 </article>
+
 
                 <article class="stat-card">
+
                     <div class="stat-icon">👥</div>
+
                     <p>Locataires actifs</p>
+
                     <h3><?= $nombreLocataires ?></h3>
+
                 </article>
 
-                <?php if (estSuperAdmin()): ?>
+
+                <?php if ($estSuperAdmin): ?>
 
                     <article class="stat-card">
+
                         <div class="stat-icon">⚙️</div>
+
                         <p>Utilisateurs actifs</p>
+
                         <h3><?= $nombreUtilisateurs ?></h3>
+
                     </article>
 
                 <?php endif; ?>
@@ -302,32 +691,61 @@ function formaterMontantDashboard($montant)
 
             <!-- Statistiques financières -->
 
-            <h2 style="margin-top: 30px;">Finances du mois</h2>
+            <h2 style="margin-top: 30px;">
+                Finances du mois
+            </h2>
 
             <div class="stats-grid">
 
                 <article class="stat-card">
+
                     <div class="stat-icon">💰</div>
+
                     <p>Loyers encaissés</p>
-                    <h3><?= formaterMontantDashboard($totalPaiements) ?></h3>
+
+                    <h3>
+                        <?= formaterMontantDashboard($totalPaiements) ?>
+                    </h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">📋</div>
+
                     <p>Loyers attendus</p>
-                    <h3><?= formaterMontantDashboard($totalLoyersAttendus) ?></h3>
+
+                    <h3>
+                        <?= formaterMontantDashboard($totalLoyersAttendus) ?>
+                    </h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">⚠️</div>
+
                     <p>Loyers restant à payer</p>
-                    <h3><?= formaterMontantDashboard($totalLoyersRestants) ?></h3>
+
+                    <h3>
+                        <?= formaterMontantDashboard($totalLoyersRestants) ?>
+                    </h3>
+
                 </article>
 
+
                 <article class="stat-card">
+
                     <div class="stat-icon">🧾</div>
+
                     <p>Dépenses de travaux</p>
-                    <h3><?= formaterMontantDashboard($totalDepenses) ?></h3>
+
+                    <h3>
+                        <?= formaterMontantDashboard($totalDepenses) ?>
+                    </h3>
+
                 </article>
 
             </div>
@@ -344,7 +762,9 @@ function formaterMontantDashboard($montant)
                     <table class="table">
 
                         <thead>
+
                             <tr>
+
                                 <th>Locataire</th>
                                 <th>Maison</th>
                                 <th>Appartement</th>
@@ -353,17 +773,22 @@ function formaterMontantDashboard($montant)
                                 <th>Montant</th>
                                 <th>Mode</th>
                                 <th>Statut</th>
+
                             </tr>
+
                         </thead>
+
 
                         <tbody>
 
                             <?php if (empty($derniersPaiements)): ?>
 
                                 <tr>
+
                                     <td colspan="8">
                                         Aucun paiement enregistré.
                                     </td>
+
                                 </tr>
 
                             <?php else: ?>
@@ -373,6 +798,7 @@ function formaterMontantDashboard($montant)
                                     <tr>
 
                                         <td>
+
                                             <?= htmlspecialchars(
                                                 trim(
                                                     $paiement['locataire_nom']
@@ -382,51 +808,73 @@ function formaterMontantDashboard($montant)
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
 
+
                                         <td>
+
                                             <?= htmlspecialchars(
                                                 $paiement['maison_nom'],
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
 
+
                                         <td>
+
                                             <?= htmlspecialchars(
                                                 $paiement['appartement_numero'],
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
 
+
                                         <td>
+
                                             <?= htmlspecialchars(
                                                 $paiement['periode_mois'],
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
 
+
                                         <td>
+
                                             <?= htmlspecialchars(
                                                 $paiement['date_paiement'],
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
 
-                                        <td>
-                                            <?= formaterMontantDashboard($paiement['montant']) ?>
-                                        </td>
 
                                         <td>
+
+                                            <?= formaterMontantDashboard(
+                                                $paiement['montant']
+                                            ) ?>
+
+                                        </td>
+
+
+                                        <td>
+
                                             <?= htmlspecialchars(
                                                 $paiement['mode_paiement'],
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
+
                                         </td>
+
 
                                         <td>
 
@@ -458,6 +906,7 @@ function formaterMontantDashboard($montant)
 
                 </div>
 
+
                 <div style="margin-top: 15px;">
 
                     <a href="paiements/index.php" class="btn btn-primary">
@@ -476,49 +925,36 @@ function formaterMontantDashboard($montant)
                 <h3>Bienvenue sur ImmoGestion</h3>
 
                 <p>
+
                     Votre application centralise la gestion des maisons,
                     des appartements, des locataires, des paiements et des travaux.
+
                 </p>
 
+
                 <p>
+
                     <strong>Votre rôle :</strong>
+
                     <?= htmlspecialchars(
                         $_SESSION['role'] ?? '',
                         ENT_QUOTES,
                         'UTF-8'
                     ) ?>
+
                 </p>
 
             </section>
 
-
-            <!-- Déconnexion -->
-
-            <form action="logout.php" method="POST" style="margin-top: 20px;">
-
-                <input
-                    type="hidden"
-                    name="csrf_token"
-                    value="<?= htmlspecialchars(
-                        $_SESSION['csrf_token'] ?? '',
-                        ENT_QUOTES,
-                        'UTF-8'
-                    ) ?>"
-                >
-
-                <button type="submit" class="btn">
-                    🚪 Se déconnecter
-                </button>
-
-            </form>
-
         </section>
+
 
         <?php require_once __DIR__ . '/includes/footer.php'; ?>
 
     </main>
 
 </div>
-</body>
-</html>
 
+</body>
+
+</html>

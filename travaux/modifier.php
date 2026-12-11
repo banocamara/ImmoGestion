@@ -126,19 +126,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $erreurs[] = 'Votre session de sécurité a expiré. Rechargez la page et réessayez.';
     }
 
-    // Récupérer les valeurs envoyées.
-    $titre = trim($_POST['titre'] ?? '');
-    $description = trim($_POST['description'] ?? '');
+   // Récupérer les valeurs envoyées.
+        $champs = [
+            'titre',
+            'description',
+            'maison_id',
+            'appartement_id',
+            'montant',
+            'date_travail',
+            'statut'
+        ];
 
-    $maison_id = trim((string) ($_POST['maison_id'] ?? ''));
+        foreach ($champs as $champ) {
+            if (
+                isset($_POST[$champ])
+                && !is_string($_POST[$champ])
+            ) {
+                $erreurs[] = 'Les données envoyées sont invalides.';
+                break;
+            }
+        }
 
-    $appartement_id = trim(
-        (string) ($_POST['appartement_id'] ?? '')
-    );
+        $titre = trim($_POST['titre'] ?? '');
+        $description = trim($_POST['description'] ?? '');
 
-    $montant = trim((string) ($_POST['montant'] ?? ''));
-    $date_travail = trim((string) ($_POST['date_travail'] ?? ''));
-    $statut = trim((string) ($_POST['statut'] ?? ''));
+        $maison_id = trim($_POST['maison_id'] ?? '');
+        $appartement_id = trim($_POST['appartement_id'] ?? '');
+
+        $montant = trim($_POST['montant'] ?? '');
+        $date_travail = trim($_POST['date_travail'] ?? '');
+        $statut = trim($_POST['statut'] ?? '');
 
     /*
     |--------------------------------------------------------------------------
@@ -329,6 +346,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
              * Cela évite de s'appuyer uniquement sur les contrôles du
              * formulaire exécutés précédemment.
              */
+
+            // Revérifier que le travail d'origine est toujours accessible.
+                if ($estSuperAdmin) {
+
+                    $stmt = $pdo->prepare("
+                        SELECT id
+                        FROM travaux
+                        WHERE id = ?
+                        FOR UPDATE
+                    ");
+
+                    $stmt->execute([$id]);
+
+                } else {
+
+                    $stmt = $pdo->prepare("
+                        SELECT t.id
+                        FROM travaux t
+                        INNER JOIN maisons m
+                            ON m.id = t.maison_id
+                        INNER JOIN affectations_admins aa
+                            ON aa.maison_id = t.maison_id
+                        WHERE t.id = ?
+                        AND t.maison_id = ?
+                        AND aa.utilisateur_id = ?
+                        AND m.actif = 1
+                        FOR UPDATE
+                    ");
+
+                    $stmt->execute([
+                        $id,
+                        (int) $travail['maison_id'],
+                        $utilisateurId
+                    ]);
+                }
+
+                if (!$stmt->fetch(PDO::FETCH_ASSOC)) {
+                    throw new RuntimeException(
+                        'Vous n’êtes plus autorisé à modifier ce travail.'
+                    );
+                }
 
             if ($estSuperAdmin) {
 
