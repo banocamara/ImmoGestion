@@ -19,8 +19,7 @@ $titrePage = $titrePage ?? 'ImmoGestion';
 
     <title><?= htmlspecialchars($titrePage, ENT_QUOTES, 'UTF-8') ?></title>
 
-    <link rel="stylesheet" href="/ImmoGestion/assets/css/style.css">
-
+<link rel="stylesheet" href="/ImmoGestion/assets/css/style.css?v=20261211">
 </head>
 
 <body>
