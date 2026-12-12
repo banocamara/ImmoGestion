@@ -107,6 +107,15 @@ function lienActif(string $chemin): string
 
     <?php endif; ?>
 
+        <div class="sidebar-title">Mon compte</div>
+
+        <a
+            href="/ImmoGestion/profil/index.php"
+            class="<?= lienActif('/ImmoGestion/profil/index.php') ?>"
+        >
+            👤 Mon profil
+        </a>
+
 </aside>
 
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
