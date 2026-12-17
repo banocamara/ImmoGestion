@@ -1,4 +1,5 @@
 <?php
+
 // Récupérer la page actuellement ouverte.
 $pageActuelle = $_SERVER['PHP_SELF'];
 
@@ -105,16 +106,24 @@ function lienActif(string $chemin): string
             ⚙️ Utilisateurs
         </a>
 
+        <a
+            href="/ImmoGestion/corbeille/index.php"
+            class="<?= lienActif('/ImmoGestion/corbeille/index.php') ?>"
+        >
+            🗑️ Corbeille
+        </a>
+
     <?php endif; ?>
 
-        <div class="sidebar-title">Mon compte</div>
+    <!-- Mon compte -->
+    <div class="sidebar-title">Mon compte</div>
 
-        <a
-            href="/ImmoGestion/profil/index.php"
-            class="<?= lienActif('/ImmoGestion/profil/index.php') ?>"
-        >
-            👤 Mon profil
-        </a>
+    <a
+        href="/ImmoGestion/profil/index.php"
+        class="<?= lienActif('/ImmoGestion/profil/index.php') ?>"
+    >
+        👤 Mon profil
+    </a>
 
 </aside>
 

@@ -61,6 +61,8 @@ if (!$superAdmin) {
 |--------------------------------------------------------------------------
 | Récupérer les paiements accessibles
 |--------------------------------------------------------------------------
+| Les paiements placés dans la corbeille sont exclus.
+|--------------------------------------------------------------------------
 */
 
 $sql = "
@@ -112,7 +114,7 @@ $sql = "
     LEFT JOIN utilisateurs u
         ON p.enregistre_par = u.id
 
-    WHERE 1 = 1
+    WHERE p.supprime_le IS NULL
     $filtreMaison
 
     ORDER BY p.date_paiement DESC, p.id DESC
@@ -128,6 +130,8 @@ try {
     /*
     |--------------------------------------------------------------------------
     | Statistiques limitées aux maisons accessibles
+    |--------------------------------------------------------------------------
+    | Les paiements dans la corbeille ne sont pas comptabilisés.
     |--------------------------------------------------------------------------
     */
 
@@ -172,7 +176,7 @@ try {
         INNER JOIN maisons m
             ON a.maison_id = m.id
 
-        WHERE 1 = 1
+        WHERE p.supprime_le IS NULL
         $filtreMaison
     ";
 
@@ -384,17 +388,9 @@ require_once __DIR__ . '/../includes/header.php';
                                         );
 
                                         /*
-                                        |----------------------------------------------------------------------
+                                        |--------------------------------------------------------------------------
                                         | Récupération des périodes
-                                        |----------------------------------------------------------------------
-                                        |
-                                        | Si le paiement possède des périodes
-                                        | dans paiement_periodes, on les affiche.
-                                        |
-                                        | Sinon, on utilise periode_mois pour
-                                        | conserver la compatibilité avec les
-                                        | anciens paiements.
-                                        |
+                                        |--------------------------------------------------------------------------
                                         */
 
                                         $periodesPayees = $paiement['periodes_payees'];
@@ -526,10 +522,13 @@ require_once __DIR__ . '/../includes/header.php';
                                             </td>
 
 
-                                            <td>
-                                                <?php if ($statut === 'valide'): ?>
+                                            <!-- Actions -->
 
-                                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                            <td>
+
+                                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+
+                                                    <?php if ($statut === 'valide'): ?>
 
                                                         <a
                                                             href="/ImmoGestion/paiements/modifier.php?id=<?= (int) $paiement['id'] ?>"
@@ -569,17 +568,54 @@ require_once __DIR__ . '/../includes/header.php';
 
                                                         <?php endif; ?>
 
-                                                    </div>
+                                                    <?php elseif ($statut === 'annule'): ?>
 
-                                                <?php elseif ($statut === 'annule'): ?>
+                                                        <span>
+                                                            Déjà annulé
+                                                        </span>
 
-                                                    <span>Déjà annulé</span>
+                                                    <?php else: ?>
 
-                                                <?php else: ?>
+                                                        <span>—</span>
 
-                                                    <span>—</span>
+                                                    <?php endif; ?>
 
-                                                <?php endif; ?>
+
+                                                    <!-- Mise à la corbeille -->
+
+                                                    <?php if ($superAdmin): ?>
+
+                                                        <form
+                                                            method="POST"
+                                                            action="/ImmoGestion/paiements/mettre_corbeille.php"
+                                                            onsubmit="return confirm('Voulez-vous vraiment placer ce paiement dans la corbeille ? Il pourra être restauré ultérieurement.');"
+                                                        >
+
+                                                            <input
+                                                                type="hidden"
+                                                                name="csrf_token"
+                                                                value="<?= echapperPaiementIndex($_SESSION['csrf_token']) ?>"
+                                                            >
+
+                                                            <input
+                                                                type="hidden"
+                                                                name="id"
+                                                                value="<?= (int) $paiement['id'] ?>"
+                                                            >
+
+                                                            <button
+                                                                type="submit"
+                                                                class="btn btn-danger"
+                                                            >
+                                                                🗑️ Corbeille
+                                                            </button>
+
+                                                        </form>
+
+                                                    <?php endif; ?>
+
+                                                </div>
+
                                             </td>
 
                                         </tr>

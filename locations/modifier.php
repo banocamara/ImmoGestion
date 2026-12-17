@@ -1,7 +1,6 @@
 <?php
 
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../config/database.php';
 
 exigerSuperAdmin();
 
@@ -27,6 +26,7 @@ $stmt = $pdo->prepare("
     SELECT *
     FROM locations
     WHERE id = :id
+      AND supprime_le IS NULL
 ");
 $stmt->execute(['id' => $id]);
 
@@ -196,6 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     SELECT *
                     FROM locations
                     WHERE id = :id
+                    AND supprime_le IS NULL
                     FOR UPDATE
                 ");
 
@@ -397,7 +398,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         SELECT COUNT(*)
                         FROM locations
                         WHERE appartement_id = :appartement_id
-                          AND statut = 'active'
+                        AND statut = 'active'
+                        AND supprime_le IS NULL
                     ");
 
                     $stmt->execute([

@@ -17,10 +17,10 @@ if (empty($_SESSION['csrf_token'])) {
 $estSuperAdmin = estSuperAdmin();
 $utilisateurId = (int) $_SESSION['utilisateur_id'];
 
-// Récupérer uniquement les travaux autorisés.
+// Récupérer uniquement les travaux qui ne sont pas dans la corbeille.
 if ($estSuperAdmin) {
 
-    // Le super-administrateur voit tous les travaux.
+    // Le super-administrateur voit tous les travaux non supprimés.
     $sql = "
         SELECT
             t.id,
@@ -38,6 +38,7 @@ if ($estSuperAdmin) {
         INNER JOIN maisons m ON t.maison_id = m.id
         LEFT JOIN appartements a ON t.appartement_id = a.id
         LEFT JOIN utilisateurs u ON t.enregistre_par = u.id
+        WHERE t.supprime_le IS NULL
         ORDER BY t.date_travail DESC, t.id DESC
     ";
 
@@ -46,7 +47,7 @@ if ($estSuperAdmin) {
 } else {
 
     // L'administrateur voit uniquement les travaux
-    // des maisons qui lui sont attribuées.
+    // non supprimés des maisons qui lui sont attribuées.
     $sql = "
         SELECT
             t.id,
@@ -68,6 +69,7 @@ if ($estSuperAdmin) {
             ON aa.maison_id = t.maison_id
         WHERE aa.utilisateur_id = :utilisateur_id
           AND m.actif = 1
+          AND t.supprime_le IS NULL
         ORDER BY t.date_travail DESC, t.id DESC
     ";
 
@@ -80,7 +82,7 @@ if ($estSuperAdmin) {
 
 $travaux = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Calcul des statistiques sur les travaux autorisés.
+// Calcul des statistiques sur les travaux visibles.
 $stats = [
     'total' => count($travaux),
     'prevu' => 0,
@@ -115,7 +117,7 @@ $statuts = [
 $messages = [
     'ajout' => 'Le travail a été ajouté avec succès.',
     'modification' => 'Le travail a été modifié avec succès.',
-    'suppression' => 'Le travail a été supprimé avec succès.'
+    'corbeille' => 'Le travail a été placé dans la corbeille avec succès.'
 ];
 
 $succes = $_GET['succes'] ?? '';
@@ -131,21 +133,21 @@ require_once __DIR__ . '/../includes/header.php';
 
     <main class="main-content">
 
-    <div class="topbar">
+        <div class="topbar">
 
-        <button
-            class="menu-toggle"
-            id="menuToggle"
-            type="button"
-            aria-label="Ouvrir le menu"
-            aria-expanded="false"
-        >
-            ☰
-        </button>
+            <button
+                class="menu-toggle"
+                id="menuToggle"
+                type="button"
+                aria-label="Ouvrir le menu"
+                aria-expanded="false"
+            >
+                ☰
+            </button>
 
-        <h1>Gestion des travaux</h1>
+            <h1>Gestion des travaux</h1>
 
-    </div>
+        </div>
 
         <div class="page-content">
 
@@ -188,13 +190,13 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <div class="alert alert-danger">
 
-                <?php
+                    <?php
                     $erreurs = [
-                'id' => 'Identifiant de travail invalide.',
-                'introuvable' => 'Le travail demandé est introuvable.',
-                'acces' => 'Vous n’êtes pas autorisé à accéder à ce travail.',
-                'suppression' => 'Impossible de supprimer ce travail. Vérifiez qu’il n’est pas utilisé ailleurs.'
-                ];
+                        'id' => 'Identifiant de travail invalide.',
+                        'introuvable' => 'Le travail demandé est introuvable.',
+                        'acces' => 'Vous n’êtes pas autorisé à accéder à ce travail.',
+                        'suppression' => 'Impossible de supprimer ce travail. Vérifiez qu’il n’est pas utilisé ailleurs.'
+                    ];
 
                     $codeErreur = $_GET['erreur'];
 
@@ -385,9 +387,9 @@ require_once __DIR__ . '/../includes/header.php';
 
                                                 <form
                                                     method="POST"
-                                                    action="/ImmoGestion/travaux/supprimer.php"
+                                                    action="/ImmoGestion/travaux/mettre_corbeille.php"
                                                     style="display: inline;"
-                                                    onsubmit="return confirm('Voulez-vous vraiment supprimer ce travail ?');"
+                                                    onsubmit="return confirm('Voulez-vous vraiment placer ce travail dans la corbeille ?');"
                                                 >
 
                                                     <input
@@ -410,7 +412,7 @@ require_once __DIR__ . '/../includes/header.php';
                                                         type="submit"
                                                         class="btn btn-sm btn-danger"
                                                     >
-                                                        Supprimer
+                                                        🗑️ Mettre à la corbeille
                                                     </button>
 
                                                 </form>

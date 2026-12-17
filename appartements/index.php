@@ -1,7 +1,6 @@
 <?php
 
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../config/database.php';
 
 exigerSuperAdmin();
 
@@ -10,9 +9,16 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Récupérer le message de confirmation.
+// Récupérer les messages.
 $message = $_SESSION['message'] ?? '';
-unset($_SESSION['message']);
+$messageSucces = $_SESSION['message_succes'] ?? '';
+$messageErreur = $_SESSION['message_erreur'] ?? '';
+
+unset(
+    $_SESSION['message'],
+    $_SESSION['message_succes'],
+    $_SESSION['message_erreur']
+);
 
 // Récupérer les appartements et les maisons associées.
 $sql = "
@@ -26,9 +32,23 @@ $sql = "
         a.actif,
         m.nom AS nom_maison,
         m.ville AS ville_maison,
-        m.actif AS maison_active
+        m.actif AS maison_active,
+
+        (
+            SELECT COUNT(*)
+            FROM locations l
+            WHERE l.appartement_id = a.id
+              AND l.statut = 'active'
+              AND l.supprime_le IS NULL
+        ) AS locations_actives
+
     FROM appartements a
-    INNER JOIN maisons m ON a.maison_id = m.id
+
+    INNER JOIN maisons m
+        ON a.maison_id = m.id
+
+    WHERE a.supprime_le IS NULL
+
     ORDER BY a.id DESC
 ";
 
@@ -73,6 +93,22 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <div class="alert alert-success" role="alert">
                     <?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+
+            <?php endif; ?>
+
+            <?php if ($messageSucces !== ''): ?>
+
+                <div class="alert alert-success" role="alert">
+                    <?= htmlspecialchars($messageSucces, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+
+            <?php endif; ?>
+
+            <?php if ($messageErreur !== ''): ?>
+
+                <div class="alert alert-danger" role="alert">
+                    <?= htmlspecialchars($messageErreur, ENT_QUOTES, 'UTF-8') ?>
                 </div>
 
             <?php endif; ?>
@@ -240,16 +276,97 @@ require_once __DIR__ . '/../includes/header.php';
 
                                                 </form>
 
-                                            <?php elseif ((int) $appartement['actif'] === 0): ?>
+                                            <?php elseif (
+    (int) $appartement['actif'] === 0
+    && (int) $appartement['maison_active'] === 1
+): ?>
+
+    <form
+        action="reactiver.php"
+        method="POST"
+        style="display: inline;"
+        onsubmit="return confirm('Voulez-vous vraiment réactiver cet appartement ?');"
+    >
+
+        <input
+            type="hidden"
+            name="id"
+            value="<?= (int) $appartement['id'] ?>"
+        >
+
+        <input
+            type="hidden"
+            name="csrf_token"
+            value="<?= htmlspecialchars(
+                $_SESSION['csrf_token'],
+                ENT_QUOTES,
+                'UTF-8'
+            ) ?>"
+        >
+
+        <button
+            type="submit"
+            class="btn btn-success btn-sm"
+        >
+            ✅ Réactiver
+        </button>
+
+    </form>
+
+                                            <?php elseif (
+                                                (int) $appartement['actif'] === 0
+                                                && (int) $appartement['maison_active'] === 0
+                                            ): ?>
 
                                                 <span class="text-muted">
-                                                    Déjà désactivé
+                                                    Réactivez d'abord la maison
                                                 </span>
 
                                             <?php else: ?>
 
                                                 <span class="text-muted">
                                                     Maison désactivée
+                                                </span>
+
+                                            <?php endif; ?>
+                                            <?php if ((int) $appartement['locations_actives'] === 0): ?>
+
+                                                <form
+                                                    action="mettre_corbeille.php"
+                                                    method="POST"
+                                                    style="display: inline;"
+                                                    onsubmit="return confirm('Voulez-vous vraiment placer cet appartement dans la corbeille ?');"
+                                                >
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="id"
+                                                        value="<?= (int) $appartement['id'] ?>"
+                                                    >
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="csrf_token"
+                                                        value="<?= htmlspecialchars(
+                                                            $_SESSION['csrf_token'],
+                                                            ENT_QUOTES,
+                                                            'UTF-8'
+                                                        ) ?>"
+                                                    >
+
+                                                    <button
+                                                        type="submit"
+                                                        class="btn btn-danger btn-sm"
+                                                    >
+                                                        🗑️ Corbeille
+                                                    </button>
+
+                                                </form>
+
+                                            <?php else: ?>
+
+                                                <span class="text-muted">
+                                                    Location active
                                                 </span>
 
                                             <?php endif; ?>

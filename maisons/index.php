@@ -4,25 +4,44 @@ require_once __DIR__ . '/../includes/auth.php';
 
 exigerSuperAdmin();
 
-require_once __DIR__ . '/../config/database.php';
-
 // Créer un jeton CSRF si nécessaire.
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Récupérer toutes les maisons.
-$requete = $pdo->query(
-    'SELECT id, nom, adresse, ville, description, actif, statut
-     FROM maisons
-     ORDER BY id DESC'
-);
+// Récupérer les maisons qui ne sont pas dans la corbeille.
+$requete = $pdo->query("
+    SELECT
+        m.id,
+        m.nom,
+        m.adresse,
+        m.ville,
+        m.description,
+        m.actif,
+        m.statut,
+        (
+            SELECT COUNT(*)
+            FROM appartements a
+            WHERE a.maison_id = m.id
+              AND a.supprime_le IS NULL
+        ) AS nombre_appartements
+    FROM maisons m
+    WHERE m.supprime_le IS NULL
+    ORDER BY m.id DESC
+");
 
 $maisons = $requete->fetchAll(PDO::FETCH_ASSOC);
 
-// Récupérer le message de confirmation.
+// Récupérer les messages.
 $message = $_SESSION['message'] ?? '';
-unset($_SESSION['message']);
+$messageSucces = $_SESSION['message_succes'] ?? '';
+$messageErreur = $_SESSION['message_erreur'] ?? '';
+
+unset(
+    $_SESSION['message'],
+    $_SESSION['message_succes'],
+    $_SESSION['message_erreur']
+);
 
 function echapper($valeur): string
 {
@@ -78,11 +97,21 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
 
             <?php if ($message !== ''): ?>
-
                 <div class="panel" role="status">
                     <?= echapper($message) ?>
                 </div>
+            <?php endif; ?>
 
+            <?php if ($messageSucces !== ''): ?>
+                <div class="alert alert-success">
+                    <?= echapper($messageSucces) ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($messageErreur !== ''): ?>
+                <div class="alert alert-danger">
+                    <?= echapper($messageErreur) ?>
+                </div>
             <?php endif; ?>
 
             <div style="margin-bottom: 20px;">
@@ -210,6 +239,47 @@ require_once __DIR__ . '/../includes/header.php';
 
                                             <?php endif; ?>
 
+                                            <?php if ((int) $maison['nombre_appartements'] === 0): ?>
+
+                                                <form
+                                                    action="mettre_corbeille.php"
+                                                    method="POST"
+                                                    style="display: inline;"
+                                                    onsubmit="return confirm('Voulez-vous vraiment placer cette maison dans la corbeille ?');"
+                                                >
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="id"
+                                                        value="<?= (int) $maison['id'] ?>"
+                                                    >
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="csrf_token"
+                                                        value="<?= echapper($_SESSION['csrf_token']) ?>"
+                                                    >
+
+                                                    <button
+                                                        type="submit"
+                                                        class="btn btn-danger btn-sm"
+                                                    >
+                                                        🗑️ Corbeille
+                                                    </button>
+
+                                                </form>
+
+                                            <?php else: ?>
+
+                                                <span
+                                                    class="badge badge-secondary"
+                                                    title="Placez d'abord les appartements de cette maison dans la corbeille."
+                                                >
+                                                    Appartements à traiter
+                                                </span>
+
+                                            <?php endif; ?>
+
                                         </td>
 
                                     </tr>
@@ -227,9 +297,11 @@ require_once __DIR__ . '/../includes/header.php';
             </section>
 
             <p style="margin-top: 20px;">
+
                 <a href="../dashboard.php">
                     ← Retour au tableau de bord
                 </a>
+
             </p>
 
         </section>

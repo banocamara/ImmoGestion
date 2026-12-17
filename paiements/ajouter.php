@@ -722,6 +722,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             |--------------------------------------------------------------------------
             */
 
+
+            /*
+             * CONTRÔLE D'INTÉGRITÉ AVANT VALIDATION :
+             * les lignes réellement enregistrées doivent correspondre
+             * exactement à la répartition calculée par cette requête.
+             */
+            $requeteControleAffectations = $pdo->prepare("
+                SELECT periode_mois, montant_affecte
+                FROM paiement_periodes
+                WHERE paiement_id = :paiement_id
+                ORDER BY periode_mois ASC
+            ");
+            $requeteControleAffectations->execute([
+                'paiement_id' => $paiementId
+            ]);
+            $affectationsEnBase = $requeteControleAffectations->fetchAll(PDO::FETCH_ASSOC);
+
+            $affectationsAttendues = [];
+            foreach ($repartition as $periodeAttendue => $montantAttenduCentimes) {
+                $affectationsAttendues[$periodeAttendue . '-01'] = number_format(
+                    $montantAttenduCentimes / 100,
+                    2,
+                    '.',
+                    ''
+                );
+            }
+
+            $affectationsReelles = [];
+            foreach ($affectationsEnBase as $affectationReelle) {
+                $affectationsReelles[$affectationReelle['periode_mois']] = number_format(
+                    (float) $affectationReelle['montant_affecte'],
+                    2,
+                    '.',
+                    ''
+                );
+            }
+
+            ksort($affectationsAttendues);
+            ksort($affectationsReelles);
+
+            $sommeAffecteeCentimes = 0;
+            foreach ($affectationsEnBase as $affectationReelle) {
+                $sommeAffecteeCentimes += (int) round(
+                    (float) $affectationReelle['montant_affecte'] * 100
+                );
+            }
+
+            if (
+                $affectationsReelles !== $affectationsAttendues
+                || $sommeAffecteeCentimes !== $montantCentimes
+            ) {
+                throw new RuntimeException(
+                    'Contrôle de sécurité : les affectations enregistrées ne correspondent pas exactement au paiement. '
+                    . 'La transaction a été annulée.'
+                );
+            }
+
             $pdo->commit();
 
             $_SESSION['message_succes'] =

@@ -5,10 +5,6 @@ require_once __DIR__ . '/../includes/auth.php';
 exigerConnexion();
 exigerSuperAdmin();
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 // Générer un jeton CSRF si nécessaire.
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -17,7 +13,7 @@ if (empty($_SESSION['csrf_token'])) {
 $utilisateurs = [];
 $erreur = '';
 
-// Récupérer les messages de succès et d'erreur.
+// Messages
 $messageSucces = '';
 $messageErreur = '';
 
@@ -45,8 +41,20 @@ if (isset($_GET['erreur'])) {
     $messageErreur = 'Une erreur est survenue. Vérifiez votre demande.';
 }
 
-// Charger tous les utilisateurs et leurs maisons affectées.
+// Récupérer les messages de session.
+if (!empty($_SESSION['message_succes'])) {
+    $messageSucces = $_SESSION['message_succes'];
+    unset($_SESSION['message_succes']);
+}
+
+if (!empty($_SESSION['message_erreur'])) {
+    $messageErreur = $_SESSION['message_erreur'];
+    unset($_SESSION['message_erreur']);
+}
+
+// Charger les utilisateurs non placés dans la corbeille.
 try {
+
     $sql = "
         SELECT
             u.id,
@@ -54,22 +62,33 @@ try {
             u.email,
             u.role,
             u.actif,
+
             GROUP_CONCAT(
                 DISTINCT m.nom
                 ORDER BY m.nom ASC
                 SEPARATOR ', '
-            ) AS maisons
+            ) AS maisons,
+
+            COUNT(DISTINCT aa.maison_id) AS nombre_affectations
+
         FROM utilisateurs u
+
         LEFT JOIN affectations_admins aa
             ON aa.utilisateur_id = u.id
+
         LEFT JOIN maisons m
             ON m.id = aa.maison_id
+            AND m.supprime_le IS NULL
+
+        WHERE u.supprime_le IS NULL
+
         GROUP BY
             u.id,
             u.nom,
             u.email,
             u.role,
             u.actif
+
         ORDER BY
             CASE
                 WHEN u.role = 'super_admin' THEN 0
@@ -79,15 +98,16 @@ try {
     ";
 
     $stmt = $pdo->query($sql);
+
     $utilisateurs = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 } catch (PDOException $e) {
+
     error_log(
         'Erreur chargement utilisateurs : ' . $e->getMessage()
     );
 
-    $erreur =
-        'Impossible de charger la liste des utilisateurs pour le moment.';
+    $erreur = 'Impossible de charger la liste des utilisateurs pour le moment.';
 }
 
 // Calculer les statistiques.
@@ -143,20 +163,37 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="page-heading">
 
                 <div>
+
                     <h2>Liste des utilisateurs</h2>
 
                     <p>
                         Consultez les comptes, les rôles et les maisons
                         affectées à chaque administrateur.
                     </p>
+
                 </div>
 
-                <a
-                    href="/ImmoGestion/utilisateurs/ajouter.php"
-                    class="btn btn-primary"
-                >
-                    + Ajouter un administrateur
-                </a>
+                <div style="
+                    display: flex;
+                    gap: 10px;
+                    flex-wrap: wrap;
+                ">
+
+                    <a
+                        href="/ImmoGestion/utilisateurs/ajouter.php"
+                        class="btn btn-primary"
+                    >
+                        + Ajouter un administrateur
+                    </a>
+
+                    <a
+                        href="/ImmoGestion/corbeille/index.php"
+                        class="btn btn-secondary"
+                    >
+                        🗑️ Corbeille
+                    </a>
+
+                </div>
 
             </div>
 
@@ -209,31 +246,43 @@ require_once __DIR__ . '/../includes/header.php';
                 ">
 
                     <div class="panel">
+
                         <h3>Total utilisateurs</h3>
+
                         <p style="font-size: 28px; font-weight: bold;">
                             <?= $totalUtilisateurs ?>
                         </p>
+
                     </div>
 
                     <div class="panel">
+
                         <h3>Administrateurs</h3>
+
                         <p style="font-size: 28px; font-weight: bold;">
                             <?= $totalAdmins ?>
                         </p>
+
                     </div>
 
                     <div class="panel">
+
                         <h3>Super-administrateurs</h3>
+
                         <p style="font-size: 28px; font-weight: bold;">
                             <?= $totalSuperAdmins ?>
                         </p>
+
                     </div>
 
                     <div class="panel">
+
                         <h3>Comptes actifs</h3>
+
                         <p style="font-size: 28px; font-weight: bold;">
                             <?= $totalActifs ?>
                         </p>
+
                     </div>
 
                 </div>
@@ -273,6 +322,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <table class="table">
 
                                 <thead>
+
                                     <tr>
                                         <th>ID</th>
                                         <th>Nom</th>
@@ -282,6 +332,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         <th>Statut</th>
                                         <th>Actions</th>
                                     </tr>
+
                                 </thead>
 
                                 <tbody>
@@ -388,6 +439,8 @@ require_once __DIR__ . '/../includes/header.php';
                                                     flex-wrap: wrap;
                                                 ">
 
+                                                    <!-- Modifier -->
+
                                                     <a
                                                         href="/ImmoGestion/utilisateurs/modifier.php?id=<?= (int) $utilisateur['id'] ?>"
                                                         class="btn btn-secondary btn-sm"
@@ -401,31 +454,33 @@ require_once __DIR__ . '/../includes/header.php';
                                                             !== (int) $_SESSION['utilisateur_id']
                                                     ): ?>
 
-                                                        <form
-                                                            method="POST"
-                                                            action="/ImmoGestion/utilisateurs/supprimer.php"
-                                                            onsubmit="return confirm('Voulez-vous vraiment changer le statut de ce compte ?');"
-                                                        >
+                                                        <?php if (
+                                                            (int) $utilisateur['actif'] === 1
+                                                        ): ?>
 
-                                                            <input
-                                                                type="hidden"
-                                                                name="csrf_token"
-                                                                value="<?= htmlspecialchars(
-                                                                    $_SESSION['csrf_token'],
-                                                                    ENT_QUOTES,
-                                                                    'UTF-8'
-                                                                ) ?>"
+                                                            <!-- Désactiver -->
+
+                                                            <form
+                                                                method="POST"
+                                                                action="/ImmoGestion/utilisateurs/supprimer.php"
+                                                                onsubmit="return confirm('Voulez-vous vraiment désactiver ce compte ?');"
                                                             >
 
-                                                            <input
-                                                                type="hidden"
-                                                                name="id"
-                                                                value="<?= (int) $utilisateur['id'] ?>"
-                                                            >
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="csrf_token"
+                                                                    value="<?= htmlspecialchars(
+                                                                        $_SESSION['csrf_token'],
+                                                                        ENT_QUOTES,
+                                                                        'UTF-8'
+                                                                    ) ?>"
+                                                                >
 
-                                                            <?php if (
-                                                                (int) $utilisateur['actif'] === 1
-                                                            ): ?>
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="id"
+                                                                    value="<?= (int) $utilisateur['id'] ?>"
+                                                                >
 
                                                                 <button
                                                                     type="submit"
@@ -434,7 +489,33 @@ require_once __DIR__ . '/../includes/header.php';
                                                                     Désactiver
                                                                 </button>
 
-                                                            <?php else: ?>
+                                                            </form>
+
+                                                        <?php else: ?>
+
+                                                            <!-- Réactiver -->
+
+                                                            <form
+                                                                method="POST"
+                                                                action="/ImmoGestion/utilisateurs/reactiver.php"
+                                                                onsubmit="return confirm('Voulez-vous vraiment réactiver ce compte ?');"
+                                                            >
+
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="csrf_token"
+                                                                    value="<?= htmlspecialchars(
+                                                                        $_SESSION['csrf_token'],
+                                                                        ENT_QUOTES,
+                                                                        'UTF-8'
+                                                                    ) ?>"
+                                                                >
+
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="id"
+                                                                    value="<?= (int) $utilisateur['id'] ?>"
+                                                                >
 
                                                                 <button
                                                                     type="submit"
@@ -443,9 +524,57 @@ require_once __DIR__ . '/../includes/header.php';
                                                                     Réactiver
                                                                 </button>
 
-                                                            <?php endif; ?>
+                                                            </form>
 
-                                                        </form>
+                                                        <?php endif; ?>
+
+                                                        <!-- Mise à la corbeille -->
+
+                                                        <?php if (
+                                                            (int) $utilisateur['nombre_affectations'] === 0
+                                                        ): ?>
+
+                                                            <form
+                                                                method="POST"
+                                                                action="/ImmoGestion/utilisateurs/mettre_corbeille.php"
+                                                                onsubmit="return confirm('Voulez-vous vraiment placer cet utilisateur dans la corbeille ?');"
+                                                            >
+
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="csrf_token"
+                                                                    value="<?= htmlspecialchars(
+                                                                        $_SESSION['csrf_token'],
+                                                                        ENT_QUOTES,
+                                                                        'UTF-8'
+                                                                    ) ?>"
+                                                                >
+
+                                                                <input
+                                                                    type="hidden"
+                                                                    name="id"
+                                                                    value="<?= (int) $utilisateur['id'] ?>"
+                                                                >
+
+                                                                <button
+                                                                    type="submit"
+                                                                    class="btn btn-danger btn-sm"
+                                                                >
+                                                                    🗑️ Corbeille
+                                                                </button>
+
+                                                            </form>
+
+                                                        <?php else: ?>
+
+                                                            <span
+                                                                class="badge badge-warning"
+                                                                title="Retirez d'abord les affectations de maisons."
+                                                            >
+                                                                Affectations à traiter
+                                                            </span>
+
+                                                        <?php endif; ?>
 
                                                     <?php endif; ?>
 
