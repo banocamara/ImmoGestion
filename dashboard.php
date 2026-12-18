@@ -22,16 +22,21 @@ $nombreAppartementsLibres = 0;
 $nombreAppartementsOccupes = 0;
 $nombreLocataires = 0;
 $nombreUtilisateurs = 0;
+
 $totalPaiements = 0;
+$totalPaiementsHistorique = 0;
+
 $totalDepenses = 0;
 $totalLoyersAttendus = 0;
 $totalLoyersRestants = 0;
+
 $derniersPaiements = [];
 
 try {
 
     /*
      * 1. Nombre de maisons actives.
+     * Exclure les maisons dans la corbeille.
      */
 
     if ($estSuperAdmin) {
@@ -39,17 +44,21 @@ try {
         $stmt = $pdo->query(
             "SELECT COUNT(*)
              FROM maisons
-             WHERE actif = 1"
+             WHERE actif = 1
+               AND supprime_le IS NULL"
         );
 
     } else {
 
         $stmt = $pdo->prepare(
-            "SELECT COUNT(*)
+            "SELECT COUNT(DISTINCT m.id)
              FROM maisons m
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE m.actif = 1
+               AND m.supprime_le IS NULL
                AND aa.utilisateur_id = :utilisateur_id"
         );
 
@@ -70,20 +79,32 @@ try {
 
         $stmt = $pdo->query(
             "SELECT COUNT(*)
-             FROM appartements
-             WHERE actif = 1"
+             FROM appartements a
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             WHERE a.actif = 1
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL"
         );
 
     } else {
 
         $stmt = $pdo->prepare(
-            "SELECT COUNT(*)
+            "SELECT COUNT(DISTINCT a.id)
              FROM appartements a
-             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE a.actif = 1
+               AND a.supprime_le IS NULL
                AND m.actif = 1
+               AND m.supprime_le IS NULL
                AND aa.utilisateur_id = :utilisateur_id"
         );
 
@@ -104,22 +125,34 @@ try {
 
         $stmt = $pdo->query(
             "SELECT COUNT(*)
-             FROM appartements
-             WHERE actif = 1
-               AND statut = 'libre'"
+             FROM appartements a
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             WHERE a.actif = 1
+               AND a.statut = 'libre'
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL"
         );
 
     } else {
 
         $stmt = $pdo->prepare(
-            "SELECT COUNT(*)
+            "SELECT COUNT(DISTINCT a.id)
              FROM appartements a
-             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE a.actif = 1
                AND a.statut = 'libre'
+               AND a.supprime_le IS NULL
                AND m.actif = 1
+               AND m.supprime_le IS NULL
                AND aa.utilisateur_id = :utilisateur_id"
         );
 
@@ -140,22 +173,34 @@ try {
 
         $stmt = $pdo->query(
             "SELECT COUNT(*)
-             FROM appartements
-             WHERE actif = 1
-               AND statut = 'occupe'"
+             FROM appartements a
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             WHERE a.actif = 1
+               AND a.statut = 'occupe'
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL"
         );
 
     } else {
 
         $stmt = $pdo->prepare(
-            "SELECT COUNT(*)
+            "SELECT COUNT(DISTINCT a.id)
              FROM appartements a
-             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE a.actif = 1
                AND a.statut = 'occupe'
+               AND a.supprime_le IS NULL
                AND m.actif = 1
+               AND m.supprime_le IS NULL
                AND aa.utilisateur_id = :utilisateur_id"
         );
 
@@ -170,7 +215,6 @@ try {
 
     /*
      * 5. Nombre de locataires actifs.
-     * On compte les locataires liés aux maisons accessibles.
      */
 
     if ($estSuperAdmin) {
@@ -178,7 +222,8 @@ try {
         $stmt = $pdo->query(
             "SELECT COUNT(*)
              FROM locataires
-             WHERE actif = 1"
+             WHERE actif = 1
+               AND supprime_le IS NULL"
         );
 
     } else {
@@ -186,12 +231,24 @@ try {
         $stmt = $pdo->prepare(
             "SELECT COUNT(DISTINCT loc.id)
              FROM locataires loc
-             INNER JOIN locations l ON l.locataire_id = loc.id
-             INNER JOIN appartements a ON l.appartement_id = a.id
-             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN locations l
+                ON l.locataire_id = loc.id
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE loc.actif = 1
+               AND loc.supprime_le IS NULL
+               AND l.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
                AND aa.utilisateur_id = :utilisateur_id"
         );
 
@@ -214,7 +271,8 @@ try {
         $stmt = $pdo->query(
             "SELECT COUNT(*)
              FROM utilisateurs
-             WHERE actif = 1"
+             WHERE actif = 1
+               AND supprime_le IS NULL"
         );
 
         $nombreUtilisateurs = (int) $stmt->fetchColumn();
@@ -223,16 +281,21 @@ try {
 
 
     /*
-     * 7. Paiements encaissés pendant le mois en cours.
-     * On utilise date_paiement et non periode_mois.
+     * 7. Loyers encaissés pendant le mois en cours.
+     *
+     * On utilise date_paiement.
+     * Les paiements dans la corbeille sont exclus.
      */
 
     if ($estSuperAdmin) {
 
         $stmt = $pdo->prepare(
             "SELECT COALESCE(SUM(p.montant), 0)
+
              FROM paiements p
+
              WHERE p.statut = 'valide'
+               AND p.supprime_le IS NULL
                AND p.date_paiement >= :debut
                AND p.date_paiement < :fin"
         );
@@ -246,13 +309,26 @@ try {
 
         $stmt = $pdo->prepare(
             "SELECT COALESCE(SUM(p.montant), 0)
+
              FROM paiements p
-             INNER JOIN locations l ON p.location_id = l.id
-             INNER JOIN appartements a ON l.appartement_id = a.id
-             INNER JOIN maisons m ON a.maison_id = m.id
+
+             INNER JOIN locations l
+                ON p.location_id = l.id
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
+
              WHERE p.statut = 'valide'
+               AND p.supprime_le IS NULL
+               AND l.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
                AND p.date_paiement >= :debut
                AND p.date_paiement < :fin
                AND aa.utilisateur_id = :utilisateur_id"
@@ -270,17 +346,77 @@ try {
 
 
     /*
-     * 8. Dépenses de travaux du mois en cours.
-     * Les montants incluent tous les statuts de travaux.
+     * 8. Total des loyers encaissés depuis le début.
+     *
+     * Tous les paiements validés sont comptabilisés,
+     * quelle que soit leur date.
+     *
+     * Les paiements dans la corbeille sont exclus.
+     */
+
+    if ($estSuperAdmin) {
+
+        $stmt = $pdo->query(
+            "SELECT COALESCE(SUM(p.montant), 0)
+
+             FROM paiements p
+
+             WHERE p.statut = 'valide'
+               AND p.supprime_le IS NULL"
+        );
+
+    } else {
+
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(p.montant), 0)
+
+             FROM paiements p
+
+             INNER JOIN locations l
+                ON p.location_id = l.id
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             INNER JOIN affectations_admins aa
+                ON aa.maison_id = m.id
+
+             WHERE p.statut = 'valide'
+               AND p.supprime_le IS NULL
+               AND l.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
+               AND aa.utilisateur_id = :utilisateur_id"
+        );
+
+        $stmt->execute([
+            ':utilisateur_id' => $utilisateurId
+        ]);
+
+    }
+
+    $totalPaiementsHistorique = (float) $stmt->fetchColumn();
+
+
+    /*
+     * 9. Dépenses de travaux du mois en cours.
+     *
+     * Les travaux dans la corbeille sont exclus.
      */
 
     if ($estSuperAdmin) {
 
         $stmt = $pdo->prepare(
-            "SELECT COALESCE(SUM(montant), 0)
-             FROM travaux
-             WHERE date_travail >= :debut
-               AND date_travail < :fin"
+            "SELECT COALESCE(SUM(t.montant), 0)
+
+             FROM travaux t
+
+             WHERE t.supprime_le IS NULL
+               AND t.date_travail >= :debut
+               AND t.date_travail < :fin"
         );
 
         $stmt->execute([
@@ -292,11 +428,18 @@ try {
 
         $stmt = $pdo->prepare(
             "SELECT COALESCE(SUM(t.montant), 0)
+
              FROM travaux t
-             INNER JOIN maisons m ON t.maison_id = m.id
+
+             INNER JOIN maisons m
+                ON t.maison_id = m.id
+
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
-             WHERE t.date_travail >= :debut
+
+             WHERE t.supprime_le IS NULL
+               AND m.supprime_le IS NULL
+               AND t.date_travail >= :debut
                AND t.date_travail < :fin
                AND aa.utilisateur_id = :utilisateur_id"
         );
@@ -313,10 +456,12 @@ try {
 
 
     /*
-     * 9. Loyers attendus et loyers restants.
+     * 10. Loyers attendus et loyers restants.
      *
+     * Les locations dans la corbeille sont exclues.
+     * Les paiements supprimés ne sont pas comptabilisés.
      * On utilise paiement_periodes pour tenir compte
-     * des paiements anticipés et des paiements multiples.
+     * des paiements anticipés et multiples.
      */
 
     if ($estSuperAdmin) {
@@ -329,11 +474,15 @@ try {
                 COALESCE(
                     (
                         SELECT SUM(pp.montant_affecte)
+
                         FROM paiement_periodes pp
+
                         INNER JOIN paiements p
                             ON pp.paiement_id = p.id
+
                         WHERE p.location_id = l.id
                           AND p.statut = 'valide'
+                          AND p.supprime_le IS NULL
                           AND pp.periode_mois = :periode
                     ),
                     0
@@ -341,7 +490,16 @@ try {
 
              FROM locations l
 
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
              WHERE l.statut = 'active'
+               AND l.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
                AND l.date_debut < :fin
                AND (
                     l.date_fin IS NULL
@@ -365,11 +523,15 @@ try {
                 COALESCE(
                     (
                         SELECT SUM(pp.montant_affecte)
+
                         FROM paiement_periodes pp
+
                         INNER JOIN paiements p
                             ON pp.paiement_id = p.id
+
                         WHERE p.location_id = l.id
                           AND p.statut = 'valide'
+                          AND p.supprime_le IS NULL
                           AND pp.periode_mois = :periode
                     ),
                     0
@@ -387,6 +549,9 @@ try {
                 ON aa.maison_id = m.id
 
              WHERE l.statut = 'active'
+               AND l.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
                AND l.date_debut < :fin
                AND (
                     l.date_fin IS NULL
@@ -419,9 +584,11 @@ try {
 
 
     /*
-     * 10. Derniers paiements enregistrés.
-     * Les administrateurs ne voient que les paiements
-     * des maisons qui leur sont affectées.
+     * 11. Derniers paiements enregistrés.
+     *
+     * Les paiements dans la corbeille sont exclus.
+     * Les données liées aux éléments supprimés
+     * de la corbeille ne sont pas affichées.
      */
 
     if ($estSuperAdmin) {
@@ -433,17 +600,32 @@ try {
                 p.date_paiement,
                 p.mode_paiement,
                 p.statut,
+
                 loc.nom AS locataire_nom,
                 loc.prenom AS locataire_prenom,
+
                 a.numero AS appartement_numero,
                 m.nom AS maison_nom
 
              FROM paiements p
 
-             INNER JOIN locations l ON p.location_id = l.id
-             INNER JOIN locataires loc ON l.locataire_id = loc.id
-             INNER JOIN appartements a ON l.appartement_id = a.id
-             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN locations l
+                ON p.location_id = l.id
+
+             INNER JOIN locataires loc
+                ON l.locataire_id = loc.id
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+             WHERE p.supprime_le IS NULL
+               AND l.supprime_le IS NULL
+               AND loc.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
 
              ORDER BY p.date_paiement DESC, p.id DESC
 
@@ -459,22 +641,36 @@ try {
                 p.date_paiement,
                 p.mode_paiement,
                 p.statut,
+
                 loc.nom AS locataire_nom,
                 loc.prenom AS locataire_prenom,
+
                 a.numero AS appartement_numero,
                 m.nom AS maison_nom
 
              FROM paiements p
 
-             INNER JOIN locations l ON p.location_id = l.id
-             INNER JOIN locataires loc ON l.locataire_id = loc.id
-             INNER JOIN appartements a ON l.appartement_id = a.id
-             INNER JOIN maisons m ON a.maison_id = m.id
+             INNER JOIN locations l
+                ON p.location_id = l.id
+
+             INNER JOIN locataires loc
+                ON l.locataire_id = loc.id
+
+             INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+             INNER JOIN maisons m
+                ON a.maison_id = m.id
 
              INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
 
-             WHERE aa.utilisateur_id = :utilisateur_id
+             WHERE p.supprime_le IS NULL
+               AND l.supprime_le IS NULL
+               AND loc.supprime_le IS NULL
+               AND a.supprime_le IS NULL
+               AND m.supprime_le IS NULL
+               AND aa.utilisateur_id = :utilisateur_id
 
              ORDER BY p.date_paiement DESC, p.id DESC
 
@@ -692,7 +888,7 @@ function formaterMontantDashboard($montant)
             <!-- Statistiques financières -->
 
             <h2 style="margin-top: 30px;">
-                Finances du mois
+                Finances
             </h2>
 
             <div class="stats-grid">
@@ -701,10 +897,23 @@ function formaterMontantDashboard($montant)
 
                     <div class="stat-icon">💰</div>
 
-                    <p>Loyers encaissés</p>
+                    <p>Loyers encaissés ce mois-ci</p>
 
                     <h3>
                         <?= formaterMontantDashboard($totalPaiements) ?>
+                    </h3>
+
+                </article>
+
+
+                <article class="stat-card">
+
+                    <div class="stat-icon">📈</div>
+
+                    <p>Total encaissé depuis le début</p>
+
+                    <h3>
+                        <?= formaterMontantDashboard($totalPaiementsHistorique) ?>
                     </h3>
 
                 </article>
