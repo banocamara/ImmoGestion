@@ -74,6 +74,7 @@ $sql = "
             WHERE p.location_id = l.id
               AND pp.periode_mois = :periode_mois
               AND p.statut = 'valide'
+              AND p.supprime_le IS NULL
 
         ), 0) AS montant_paye
 
