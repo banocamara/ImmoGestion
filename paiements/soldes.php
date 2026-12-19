@@ -97,6 +97,7 @@ $sql = "
       )
 
       AND l.statut <> 'resiliee'
+      AND a.actif = 1
 
 ";
 
