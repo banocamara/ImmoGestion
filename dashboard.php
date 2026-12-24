@@ -214,42 +214,66 @@ try {
 
 
     /*
-     * 5. Nombre de locataires actifs.
-     */
+    * 5. Nombre de locataires actifs.
+    *
+    * Exclure les locataires dont l'appartement
+    * ou la maison est désactivé ou dans la corbeille.
+    */
 
     if ($estSuperAdmin) {
 
         $stmt = $pdo->query(
-            "SELECT COUNT(*)
-             FROM locataires
-             WHERE actif = 1
-               AND supprime_le IS NULL"
+            "SELECT COUNT(DISTINCT loc.id)
+
+            FROM locataires loc
+
+            INNER JOIN locations l
+                ON l.locataire_id = loc.id
+
+            INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+            INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+            WHERE loc.actif = 1
+            AND loc.supprime_le IS NULL
+            AND l.supprime_le IS NULL
+            AND l.statut = 'active'
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+            AND m.actif = 1
+            AND m.supprime_le IS NULL"
         );
 
     } else {
 
         $stmt = $pdo->prepare(
             "SELECT COUNT(DISTINCT loc.id)
-             FROM locataires loc
 
-             INNER JOIN locations l
+            FROM locataires loc
+
+            INNER JOIN locations l
                 ON l.locataire_id = loc.id
 
-             INNER JOIN appartements a
+            INNER JOIN appartements a
                 ON l.appartement_id = a.id
 
-             INNER JOIN maisons m
+            INNER JOIN maisons m
                 ON a.maison_id = m.id
 
-             INNER JOIN affectations_admins aa
+            INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
 
-             WHERE loc.actif = 1
-               AND loc.supprime_le IS NULL
-               AND l.supprime_le IS NULL
-               AND a.supprime_le IS NULL
-               AND m.supprime_le IS NULL
-               AND aa.utilisateur_id = :utilisateur_id"
+            WHERE loc.actif = 1
+            AND loc.supprime_le IS NULL
+            AND l.supprime_le IS NULL
+            AND l.statut = 'active'
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+            AND m.actif = 1
+            AND m.supprime_le IS NULL
+            AND aa.utilisateur_id = :utilisateur_id"
         );
 
         $stmt->execute([
@@ -259,7 +283,6 @@ try {
     }
 
     $nombreLocataires = (int) $stmt->fetchColumn();
-
 
     /*
      * 6. Nombre d'utilisateurs actifs.
@@ -280,24 +303,42 @@ try {
     }
 
 
-    /*
-     * 7. Loyers encaissés pendant le mois en cours.
-     *
-     * On utilise date_paiement.
-     * Les paiements dans la corbeille sont exclus.
-     */
+        /*
+    * 7. Loyers encaissés pendant le mois en cours.
+    *
+    * Exclure les paiements supprimés, les locations supprimées,
+    * les appartements désactivés et les maisons désactivées.
+    */
 
     if ($estSuperAdmin) {
 
         $stmt = $pdo->prepare(
             "SELECT COALESCE(SUM(p.montant), 0)
 
-             FROM paiements p
+            FROM paiements p
 
-             WHERE p.statut = 'valide'
-               AND p.supprime_le IS NULL
-               AND p.date_paiement >= :debut
-               AND p.date_paiement < :fin"
+            INNER JOIN locations l
+                ON p.location_id = l.id
+
+            INNER JOIN appartements a
+                ON l.appartement_id = a.id
+
+            INNER JOIN maisons m
+                ON a.maison_id = m.id
+
+            WHERE p.statut = 'valide'
+            AND p.supprime_le IS NULL
+
+            AND l.supprime_le IS NULL
+
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+
+            AND m.actif = 1
+            AND m.supprime_le IS NULL
+
+            AND p.date_paiement >= :debut
+            AND p.date_paiement < :fin"
         );
 
         $stmt->execute([
@@ -310,28 +351,35 @@ try {
         $stmt = $pdo->prepare(
             "SELECT COALESCE(SUM(p.montant), 0)
 
-             FROM paiements p
+            FROM paiements p
 
-             INNER JOIN locations l
+            INNER JOIN locations l
                 ON p.location_id = l.id
 
-             INNER JOIN appartements a
+            INNER JOIN appartements a
                 ON l.appartement_id = a.id
 
-             INNER JOIN maisons m
+            INNER JOIN maisons m
                 ON a.maison_id = m.id
 
-             INNER JOIN affectations_admins aa
+            INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
 
-             WHERE p.statut = 'valide'
-               AND p.supprime_le IS NULL
-               AND l.supprime_le IS NULL
-               AND a.supprime_le IS NULL
-               AND m.supprime_le IS NULL
-               AND p.date_paiement >= :debut
-               AND p.date_paiement < :fin
-               AND aa.utilisateur_id = :utilisateur_id"
+            WHERE p.statut = 'valide'
+            AND p.supprime_le IS NULL
+
+            AND l.supprime_le IS NULL
+
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+
+            AND m.actif = 1
+            AND m.supprime_le IS NULL
+
+            AND p.date_paiement >= :debut
+            AND p.date_paiement < :fin
+
+            AND aa.utilisateur_id = :utilisateur_id"
         );
 
         $stmt->execute([
@@ -456,13 +504,12 @@ try {
 
 
     /*
-     * 10. Loyers attendus et loyers restants.
-     *
-     * Les locations dans la corbeille sont exclues.
-     * Les paiements supprimés ne sont pas comptabilisés.
-     * On utilise paiement_periodes pour tenir compte
-     * des paiements anticipés et multiples.
-     */
+    * 10. Loyers attendus et loyers restants.
+    *
+    * Exclure les locations supprimées, les appartements
+    * désactivés ou supprimés et les maisons désactivées
+    * ou supprimées.
+    */
 
     if ($estSuperAdmin) {
 
@@ -481,30 +528,35 @@ try {
                             ON pp.paiement_id = p.id
 
                         WHERE p.location_id = l.id
-                          AND p.statut = 'valide'
-                          AND p.supprime_le IS NULL
-                          AND pp.periode_mois = :periode
+                        AND p.statut = 'valide'
+                        AND p.supprime_le IS NULL
+                        AND pp.periode_mois = :periode
                     ),
                     0
                 ) AS montant_paye
 
-             FROM locations l
+            FROM locations l
 
-             INNER JOIN appartements a
+            INNER JOIN appartements a
                 ON l.appartement_id = a.id
 
-             INNER JOIN maisons m
+            INNER JOIN maisons m
                 ON a.maison_id = m.id
 
-             WHERE l.statut = 'active'
-               AND l.supprime_le IS NULL
-               AND a.supprime_le IS NULL
-               AND m.supprime_le IS NULL
-               AND l.date_debut < :fin
-               AND (
+            WHERE l.statut = 'active'
+            AND l.supprime_le IS NULL
+
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+
+            AND m.actif = 1
+            AND m.supprime_le IS NULL
+
+            AND l.date_debut < :fin
+            AND (
                     l.date_fin IS NULL
                     OR l.date_fin >= :debut
-               )"
+            )"
         );
 
         $stmt->execute([
@@ -530,34 +582,40 @@ try {
                             ON pp.paiement_id = p.id
 
                         WHERE p.location_id = l.id
-                          AND p.statut = 'valide'
-                          AND p.supprime_le IS NULL
-                          AND pp.periode_mois = :periode
+                        AND p.statut = 'valide'
+                        AND p.supprime_le IS NULL
+                        AND pp.periode_mois = :periode
                     ),
                     0
                 ) AS montant_paye
 
-             FROM locations l
+            FROM locations l
 
-             INNER JOIN appartements a
+            INNER JOIN appartements a
                 ON l.appartement_id = a.id
 
-             INNER JOIN maisons m
+            INNER JOIN maisons m
                 ON a.maison_id = m.id
 
-             INNER JOIN affectations_admins aa
+            INNER JOIN affectations_admins aa
                 ON aa.maison_id = m.id
 
-             WHERE l.statut = 'active'
-               AND l.supprime_le IS NULL
-               AND a.supprime_le IS NULL
-               AND m.supprime_le IS NULL
-               AND l.date_debut < :fin
-               AND (
+            WHERE l.statut = 'active'
+            AND l.supprime_le IS NULL
+
+            AND a.actif = 1
+            AND a.supprime_le IS NULL
+
+            AND m.actif = 1
+            AND m.supprime_le IS NULL
+
+            AND l.date_debut < :fin
+            AND (
                     l.date_fin IS NULL
                     OR l.date_fin >= :debut
-               )
-               AND aa.utilisateur_id = :utilisateur_id"
+            )
+
+            AND aa.utilisateur_id = :utilisateur_id"
         );
 
         $stmt->execute([
