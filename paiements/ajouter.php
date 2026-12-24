@@ -61,6 +61,13 @@ try {
             ON m.id = a.maison_id
 
         WHERE l.statut = 'active'
+        AND l.supprime_le IS NULL
+        AND loc.actif = 1
+        AND loc.supprime_le IS NULL
+        AND a.actif = 1
+        AND a.supprime_le IS NULL
+        AND m.actif = 1
+        AND m.supprime_le IS NULL
     ";
 
     $parametresLocations = [];
@@ -398,6 +405,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 FROM locations l
 
+                INNER JOIN locataires loc
+                    ON loc.id = l.locataire_id
+
                 INNER JOIN appartements a
                     ON a.id = l.appartement_id
 
@@ -405,7 +415,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ON m.id = a.maison_id
 
                 WHERE l.id = :location_id
-                  AND l.statut = 'active'
+                AND l.statut = 'active'
+                AND l.supprime_le IS NULL
+
+                AND loc.actif = 1
+                AND loc.supprime_le IS NULL
+
+                AND a.actif = 1
+                AND a.supprime_le IS NULL
+
+                AND m.actif = 1
+                AND m.supprime_le IS NULL
             ";
 
             $parametresVerification = [
